@@ -11,7 +11,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const dayKey = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 const keyDate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
 const DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const CYCLES = [20, 30, 40, 50, 60, 70], ROUNDS = [1, 2, 3, 4, 5];
+const ROUNDS = [1, 2, 3, 4, 5];
 
 let toastTimer;
 function toast(t) { const e = $('#toast'); e.textContent = t; e.classList.remove('hidden'); clearTimeout(toastTimer); toastTimer = setTimeout(() => e.classList.add('hidden'), 3500); }
@@ -82,21 +82,30 @@ const workTile = (w, to) => tile(`data-go='${esc(JSON.stringify(to))}'`,
 /* ---------- Time wheel ---------- */
 const WHEEL_ROW = 44;
 const upTo = (max, by) => Array.from({ length: max / by + 1 }, (_, i) => i * by);
+/* A kind of wheel: its columns [unit, numbers, name], and how a value is split over the columns and joined again */
+const oneWheel = (unit, list, name) => ({ cols: [[unit, list, name]], split: n => [n], join: ([n]) => n });
+const HOLD_WHEEL = { cols: [['min', upTo(Engine.HOLD_MAX / 60, 1), 'Minutes'], ['sec', upTo(59.5, .5), 'Seconds']],
+  split: n => [Math.floor(n / 60), n % 60], join: ([m, s]) => Engine.holdSec(m, s) };
+const CYCLE_WHEEL = oneWheel('cycles', upTo(100, 1).slice(1), 'Breath cycles');
+const TIME_WHEEL = { cols: [['h', upTo(3, 1), 'Hours'], ['min', upTo(59, 1), 'Minutes'], ['sec', upTo(59, 1), 'Seconds']],
+  split: n => [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60], join: ([h, m, s]) => Math.max(1, h * 3600 + m * 60 + s) };
 /* A step with a list of allowed times gets one wheel of seconds. Holds get minutes and seconds. */
-const wheelsFor = times => times ? [['sec', times, 'Seconds']] : [['min', upTo(Engine.HOLD_MAX / 60, 1), 'Minutes'], ['sec', upTo(59.5, .5), 'Seconds']];
-const wheelHtml = times => `<div class="wheel${times && times.length < 4 ? ' short' : ''}">${wheelsFor(times).map(([u, list, name]) => `<div class="wheel-part">
+const wheelKind = k => Array.isArray(k) ? oneWheel('sec', k, 'Seconds') : k || HOLD_WHEEL;
+const wheelHtml = kind => `<div class="wheel${Array.isArray(kind) && kind.length < 4 ? ' short' : ''}${wheelKind(kind).cols.length > 2 ? ' three' : ''}">${wheelKind(kind).cols.map(([u, list, name]) => `<div class="wheel-part">
   <div class="wheel-col" data-unit="${u}" tabindex="0" role="spinbutton" aria-label="${name}" aria-valuemin="${list[0]}" aria-valuemax="${list.at(-1)}">${list.map((n, i) => `<div class="wheel-n" data-i="${i}">${n}</div>`).join('')}</div>
   <span>${u}</span></div>`).join('')}</div>`;
-/* Starts at `value` seconds and calls onChange(seconds) with every new time */
-function bindWheel(el, value, times, onChange) {
-  const cols = [...el.querySelectorAll('.wheel-col')], lists = wheelsFor(times).map(w => w[1]);
+/* Starts at `value` and calls onChange(value) every time it turns */
+function bindWheel(el, value, kind, onChange) {
+  const { cols: defs, split, join } = wheelKind(kind);
+  const cols = [...el.querySelectorAll('.wheel-col')], lists = defs.map(w => w[1]);
   const row = (i, n) => Math.min(lists[i].length - 1, Math.max(0, n));
   const rowNow = i => row(i, Math.round(cols[i].scrollTop / WHEEL_ROW));
   const at = i => lists[i][rowNow(i)];
   const turn = (i, n, smooth) => cols[i].scrollTo({ top: row(i, n) * WHEEL_ROW, behavior: smooth && !calm.matches ? 'smooth' : 'instant' });
   /* The last time in the list that is not longer than n */
   const show = (i, n, smooth) => turn(i, lists[i].filter(x => x <= n).length - 1, smooth);
-  const showAll = (sec, smooth) => times ? show(0, sec, smooth) : (show(0, Math.floor(sec / 60), smooth), show(1, sec % 60, smooth));
+  const showAll = (n, smooth) => split(n).forEach((x, i) => show(i, x, smooth));
+  const now = () => cols.map((_, i) => at(i));
   const mark = () => {
     cols.forEach((c, i) => {
       if (c.getAttribute('aria-valuenow') === String(at(i))) return;
@@ -104,14 +113,13 @@ function bindWheel(el, value, times, onChange) {
       c.querySelectorAll('.on').forEach(x => x.classList.remove('on'));
       c.children[rowNow(i)].classList.add('on');
     });
-    onChange(times ? at(0) : Engine.holdSec(at(0), at(1)));
+    onChange(join(now()));
   };
   /* Once the wheels stop, they move to the nearest time that is allowed */
   let timer;
   const settle = () => {
-    if (times) return;
-    const ok = Engine.holdSec(at(0), at(1));
-    if (at(0) * 60 + at(1) !== ok) showAll(ok, true);
+    const ok = join(now());
+    if (String(split(ok)) !== String(now())) showAll(ok, true);
   };
   cols.forEach((c, i) => {
     c.addEventListener('scroll', () => { mark(); clearTimeout(timer); timer = setTimeout(settle, 160); });
@@ -237,14 +245,28 @@ const VIEWS = {
     };
   },
 
+  /* As a number of cycles, or as a time that is turned into whole cycles */
   cycles: at => {
     const p = chosen(at);
     if (!p) return null;
-    const list = [...new Set([p.cycles, ...CYCLES])].filter(Boolean).sort((a, b) => a - b);
+    const byTime = at.by === 'time', kind = byTime ? TIME_WHEEL : CYCLE_WHEEL;
     return {
       tab: 'start', crumbs: [START, PICK, BREATH, [p.name, { v: 'work', id: at.id, lv: at.lv }], last('Breath cycles')],
-      html: `<h2 class="page-title">How many breath cycles?</h2><p class="muted">One cycle takes ${secText(Engine.cycleSec(p))}.</p>${chips(list, p.cycles, 'data-n')}`,
-      bind: el => el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { history.replaceState({ ...at, cycles: +b.dataset.n }, ''); go({ ...at, v: 'rounds', cycles: +b.dataset.n }); })
+      html: `<h2 class="page-title">${byTime ? 'How long?' : 'How many breath cycles?'}</h2>
+        <div class="switch">${[['cycles', 'Cycles'], ['time', 'Time']].map(([k, l]) => `<button class="btn${(k === 'time') === byTime ? ' active' : ''}" data-by="${k}" aria-pressed="${(k === 'time') === byTime}">${l}</button>`).join('')}</div>
+        ${wheelHtml(kind)}<p class="muted center" id="sum" aria-live="polite"></p>
+        <div class="startbar"><button class="btn primary wide" id="next">Continue</button></div>`,
+      bind: el => {
+        let cycles, goal = at.goal || 300;
+        bindWheel(el, byTime ? goal : at.count || Math.min(100, p.cycles || 20), kind, n => {
+          if (byTime) goal = n;
+          cycles = byTime ? Engine.cyclesFor(p, n) : n;
+          el.querySelector('#sum').textContent = `${plural(cycles, 'breath cycle')} of ${secText(Engine.cycleSec(p))}: ${mmss(cycles * Engine.cycleSec(p))} per round${p.retention ? `, plus ${secText(p.retention)} of breath retention` : ''}.`;
+        });
+        const keep = () => byTime ? { ...at, goal } : { ...at, count: cycles };
+        el.querySelectorAll('[data-by]').forEach(b => b.onclick = () => go({ ...keep(), by: b.dataset.by }, true));
+        el.querySelector('#next').onclick = () => { const to = { ...keep(), cycles }; history.replaceState(to, ''); go({ ...to, v: 'rounds' }); };
+      }
     };
   },
 

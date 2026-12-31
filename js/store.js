@@ -35,7 +35,7 @@ function importData(text) {
   const okSec = n => typeof n === 'number' && n >= 0.5 && n <= 600;
   const okWork = w => w && typeof w.name === 'string' && Array.isArray(w.steps) && w.steps.length &&
     w.steps.every(s => ['in', 'top', 'hold', 'out'].includes(s.type) && okSec(s.sec));
-  const okCount = w => w.cycles >= 1 && w.rounds >= 1 && w.cycles <= 500 && w.rounds <= 50;
+  const okCount = w => w.cycles >= 1 && w.rounds >= 1 && w.cycles <= 20000 && w.rounds <= 50;
   if (!d || d.app !== 'breathwork' || !Array.isArray(d.works) || !Array.isArray(d.sessions)) throw new Error('format');
   let n = 0;
   d.works.filter(w => okWork(w) && (w.cycles === undefined || okCount(w))).forEach(w => { if (!getWork(w.id)) { DB.works.push(w); n++; } });

@@ -35,6 +35,9 @@ test('no phase ever starts where the one before did not end', () => {
   }
   assert.equal(E.totalSec(doc), (20 * 20 + 30) * 3);
 });
+test('a session set by time has whole breath cycles', () => {
+  assert.deepEqual([1, 14, 20, 22, 300].map(s => E.cyclesFor(relaxation, s)), [1, 1, 1, 2, 21]);
+});
 test('choices for the next step follow the document', () => {
   const n = (...a) => E.nextTypes(S(...a)).join();
   assert.equal(n(), 'in,out');

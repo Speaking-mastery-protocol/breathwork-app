@@ -134,3 +134,6 @@ body.in-session .screen { visibility: hidden; }
 /* A wheel with only a few times */
 .wheel.short::before { top: 44px; }
 .wheel.short .wheel-col { height: 132px; padding: 44px 0; }
+.wheel.three { gap: .4rem; }
+.wheel.three .wheel-col { width: 58px; }
+.switch + .wheel { margin-top: 1rem; }

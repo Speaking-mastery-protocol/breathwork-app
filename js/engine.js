@@ -39,6 +39,9 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
   const cycleSec = p => p.steps.reduce((n, s) => n + s.sec, 0);
   const totalSec = p => (cycleSec(p) * p.cycles + (p.retention || 0)) * p.rounds;
 
+  /* A round of about `sec` seconds, in whole breath cycles, so a session never stops in the middle of a breath */
+  const cyclesFor = (p, sec) => Math.max(1, Math.round(sec / cycleSec(p)));
+
   /* Every phase of a whole session, with where the lungs start and end.
      Two breaths in the same direction with no opposite breath between them (for example a cycle that ends with
      "breathe out, hold" and begins with "breathe out") share one filling or emptying, so the lungs never jump. */
@@ -93,6 +96,6 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
     return { fill, size };
   }
 
-  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, cycleSec, totalSec, timeline, lungsAt };
+  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, cyclesFor, cycleSec, totalSec, timeline, lungsAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
