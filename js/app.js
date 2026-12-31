@@ -6,7 +6,7 @@ const stepName = (steps, i) => Engine.isPreTop(steps, i) ? 'Hold before the top-
 const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, p = n => String(n).padStart(2, '0'); return (h ? h + ':' + p(m) : m) + ':' + p(s % 60); };
 const minSec = n => `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ''}`;
 const secText = n => n > 60 ? minSec(n) : `${n} second${n > 1 ? 's' : ''}`;
-const shortSec = n => n > 60 ? mmss(n) : n + 's';
+const shortSec = n => n > 60 ? mmss(Math.floor(n)) + (n % 1 ? '.5' : '') : n + 's';
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const dayKey = d => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
 const keyDate = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
@@ -81,21 +81,23 @@ const workTile = (w, to) => tile(`data-go='${esc(JSON.stringify(to))}'`,
 
 /* ---------- Minutes and seconds wheel, for holds ---------- */
 const WHEEL_ROW = 44;
-const wheelHtml = () => `<div class="wheel">${[['min', Engine.HOLD_MAX / 60, 'Minutes'], ['sec', 59, 'Seconds']].map(([u, max, name]) => `<div class="wheel-part">
-  <div class="wheel-col" data-unit="${u}" tabindex="0" role="spinbutton" aria-label="${name}" aria-valuemin="0" aria-valuemax="${max}">${Array.from({ length: max + 1 }, (_, n) => `<div class="wheel-n" data-n="${n}">${n}</div>`).join('')}</div>
+/* Each wheel: unit, highest number, step between numbers, name */
+const WHEELS = [['min', Engine.HOLD_MAX / 60, 1, 'Minutes'], ['sec', 59.5, .5, 'Seconds']];
+const wheelHtml = () => `<div class="wheel">${WHEELS.map(([u, max, by, name]) => `<div class="wheel-part">
+  <div class="wheel-col" data-unit="${u}" tabindex="0" role="spinbutton" aria-label="${name}" aria-valuemin="0" aria-valuemax="${max}">${Array.from({ length: max / by + 1 }, (_, i) => `<div class="wheel-n" data-n="${i * by}">${i * by}</div>`).join('')}</div>
   <span>${u}</span></div>`).join('')}</div>`;
 /* Starts at `value` seconds and calls onChange(seconds) with every new time */
 function bindWheel(el, value, onChange) {
-  const cols = [...el.querySelectorAll('.wheel-col')], max = [Engine.HOLD_MAX / 60, 59];
-  const at = i => Math.min(max[i], Math.max(0, Math.round(cols[i].scrollTop / WHEEL_ROW)));
-  const turn = (i, n, smooth) => cols[i].scrollTo({ top: Math.min(max[i], Math.max(0, n)) * WHEEL_ROW, behavior: smooth && !calm.matches ? 'smooth' : 'instant' });
+  const cols = [...el.querySelectorAll('.wheel-col')], max = WHEELS.map(w => w[1]), by = WHEELS.map(w => w[2]);
+  const at = i => Math.min(max[i], Math.max(0, Math.round(cols[i].scrollTop / WHEEL_ROW) * by[i]));
+  const turn = (i, n, smooth) => cols[i].scrollTo({ top: Math.min(max[i], Math.max(0, n)) / by[i] * WHEEL_ROW, behavior: smooth && !calm.matches ? 'smooth' : 'instant' });
   const mark = () => {
     cols.forEach((c, i) => {
       const n = at(i);
       if (c.getAttribute('aria-valuenow') === String(n)) return;
       c.setAttribute('aria-valuenow', n);
       c.querySelectorAll('.on').forEach(x => x.classList.remove('on'));
-      c.children[n].classList.add('on');
+      c.children[n / by[i]].classList.add('on');
     });
     onChange(Engine.holdSec(at(0), at(1)));
   };
@@ -110,7 +112,7 @@ function bindWheel(el, value, onChange) {
     c.addEventListener('click', e => { if (e.target.dataset.n) turn(i, +e.target.dataset.n, true); });
     c.addEventListener('keydown', e => {
       const step = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[e.key];
-      if (step) { e.preventDefault(); turn(i, at(i) + step); }
+      if (step) { e.preventDefault(); turn(i, at(i) + step * by[i]); }
     });
   });
   turn(0, Math.floor(value / 60)); turn(1, value % 60);

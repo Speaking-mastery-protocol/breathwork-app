@@ -28,14 +28,14 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
     return lungs === 'topped' ? ['out'] : lungs === 'full' ? (readyToTop(steps) ? ['top', 'out'] : ['out']) : ['in', 'out'];
   }
   const canFinish = steps => steps.some(s => s.type === 'in') && steps.some(s => s.type === 'out');
-  const TEN = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-  const times = type => type === 'top' ? SIPS : TEN;
+  const BREATHS = Array.from({ length: 20 }, (_, i) => (i + 1) / 2);   /* 0.5 to 10 seconds, in half seconds */
+  const times = type => type === 'top' ? SIPS : BREATHS;
   /* The times step i of a breathwork may have, or null when it is set on the wheel */
   const timesAt = (steps, i) => !steps[i] ? null : isPreTop(steps, i) ? SIPS : steps[i].type === 'hold' ? null : times(steps[i].type);
-  /* Holds are set on a minutes and seconds wheel, from 1 second to 3 minutes */
+  /* Holds are set on a minutes and seconds wheel, from half a second to 3 minutes, in half seconds */
   const HOLD_MAX = 180;
   const isHold = type => type === 'hold' || type === 'retention';
-  const holdSec = (min, sec) => Math.min(HOLD_MAX, Math.max(1, min * 60 + sec));
+  const holdSec = (min, sec) => Math.min(HOLD_MAX, Math.max(0.5, min * 60 + sec));
 
   const cycleSec = p => p.steps.reduce((n, s) => n + s.sec, 0);
   const totalSec = p => (cycleSec(p) * p.cycles + (p.retention || 0)) * p.rounds;

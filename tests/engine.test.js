@@ -49,6 +49,6 @@ test('choices for the next step follow the document', () => {
   assert.deepEqual(E.times('top'), [.5, 1]);
   const s = S(['in', 4], ['hold', 1], ['top', 1], ['hold', 9], ['out', 4]);
   assert.deepEqual([1, 2, 3].map(i => E.timesAt(s, i)), [[.5, 1], [.5, 1], null]);
-  assert.equal(E.times('out').length, 10);
-  assert.deepEqual([[0, 0], [0, 45], [1, 30], [3, 0], [3, 20]].map(a => E.holdSec(...a)), [1, 45, 90, 180, 180]);
+  assert.deepEqual([E.times('out')[0], E.times('in')[2], E.times('out').at(-1), E.times('out').length], [.5, 1.5, 10, 20]);
+  assert.deepEqual([[0, 0], [0, 7.5], [0, 45], [1, 30], [3, 0], [3, 20]].map(a => E.holdSec(...a)), [.5, 7.5, 45, 90, 180, 180]);
 });
