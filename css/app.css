@@ -81,7 +81,9 @@ body.in-session .screen { visibility: hidden; }
 #run .timer { line-height: 1; }
 .run-foot { display: flex; flex-direction: column; align-items: center; gap: .6rem; }
 #run .fill { transition: none; }
-#run .row .btn { min-width: 116px; }
+#run .row { justify-content: center; flex-wrap: nowrap; }
+#run .row .btn { min-width: min(100px, 28vw); padding-left: .5rem; padding-right: .5rem; white-space: nowrap; }
+#preview { margin-bottom: .6rem; }
 @media (max-height: 480px) and (orientation: landscape) {
   #run { grid-template-columns: auto 1fr; }
   #run > * { grid-column: 2; }

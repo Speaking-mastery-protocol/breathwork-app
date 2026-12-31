@@ -56,10 +56,28 @@ async function keepAwake(on) {
   } catch (_) { wake = null; }
 }
 
+/* One breath cycle of the animation, to see what a breathwork looks like. It starts at once and is not saved. */
+const startPreview = p => startRun({ ...p, retention: 0, cycles: 1, rounds: 1, preview: true });
+function replayPreview() {
+  const r = RUN;
+  hush(r);
+  Object.assign(r, { phase: 'on', clock: 0, i: -1, last: performance.now() });
+  $('#run-replay').classList.remove('primary');
+}
+function endPreview() {
+  RUN.phase = 'ended';
+  hush(RUN);
+  const x = RUN.list.at(-1), end = Engine.lungsAt(x, x.dur);
+  paintLungs(end.fill, end.size, 0);
+  setText('#run-label', 'End of preview'); setText('#run-count', '0'); setText('#run-left', '0:00 left');
+  $('#run-bar').style.width = '100%';
+  $('#run-replay').classList.add('primary'); $('#run-replay').focus();
+}
+
 /* cfg: a breathwork {id, name, level, steps, retention, cycles, rounds, img} or a relaxation {kind:'relax', id, name, blob} */
 function startRun(cfg) {
-  const relax = cfg.kind === 'relax';
-  RUN = { cfg, relax, phase: 'countdown', clock: 0, last: performance.now(), paused: false, i: -1, cycles: 0 };
+  const relax = cfg.kind === 'relax', { preview } = cfg;
+  RUN = { cfg, relax, preview, phase: preview ? 'on' : 'countdown', clock: 0, last: performance.now(), paused: false, i: -1, cycles: 0 };
   if (relax) {
     RUN.url = URL.createObjectURL(cfg.blob);
     RUN.audio = new Audio(RUN.url);
@@ -74,18 +92,19 @@ function startRun(cfg) {
     try { RUN.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (_) {}
   }
   history.pushState({ v: 'run' }, '');
-  const first = relax ? '' : `First: ${LABEL[cfg.steps[0].type].toLowerCase()} for ${secText(cfg.steps[0].sec)}`;
+  const first = preview ? 'Preview, 1 breath cycle' : relax ? '' : `First: ${LABEL[cfg.steps[0].type].toLowerCase()} for ${secText(cfg.steps[0].sec)}`;
   $('#run').innerHTML = `
     <div class="run-head"><p class="run-name">${esc(cfg.name)}</p><p class="muted" id="run-where">${first}</p></div>
     <div class="lungs-box"><div class="halo" id="halo"></div>${relax ? '<img class="run-logo" src="assets/logo.webp" alt="">' : '<canvas id="lungs" width="720" height="722" role="img" aria-label="Lungs"></canvas>'}</div>
-    <p class="run-label" id="run-label" aria-live="polite">Get ready</p>
-    <div class="timer" id="run-count">10</div>
+    <p class="run-label" id="run-label" aria-live="polite">${preview ? '' : 'Get ready'}</p>
+    <div class="timer" id="run-count">${preview ? '' : 10}</div>
     <div class="run-foot"><div class="bar"><div class="fill" id="run-bar"></div></div><p class="muted" id="run-left">${relax ? '' : 'Total ' + mmss(RUN.total)}</p>
     <div class="row">${relax ? '<button class="btn" id="run-pause" disabled>Pause</button>' : `<button class="btn" id="run-sound" aria-pressed="${soundOn}">${soundOn ? 'Sound on' : 'Sound off'}</button>`}
-      <button class="btn danger" id="run-stop">Stop</button></div></div>`;
+      ${preview ? '<button class="btn" id="run-replay">Replay</button><button class="btn" id="run-stop">Exit</button>' : '<button class="btn danger" id="run-stop">Stop</button>'}</div></div>`;
   $('#run').classList.remove('hidden');
   document.body.classList.add('in-session');
   $('#run-stop').onclick = askStop;
+  if (preview) $('#run-replay').onclick = replayPreview;
   if (relax) $('#run-pause').onclick = () => pauseRun(!RUN.paused);
   else {
     $('#run-sound').onclick = e => {
@@ -114,7 +133,7 @@ function frame(now) {
   if (!r) return;
   r.raf = requestAnimationFrame(frame);
   const dt = (now - r.last) / 1000; r.last = now;
-  if (r.paused) return;
+  if (r.paused || r.phase === 'ended') return;
   if (r.phase === 'countdown') {
     r.clock += Math.min(1, Math.max(0, dt));
     if (r.clock < 10) return setText('#run-count', String(Math.ceil(10 - r.clock)));
@@ -134,13 +153,13 @@ function frame(now) {
   } else {
     let i = Math.max(0, r.i);
     while (i < r.list.length && r.clock >= r.list[i].start + r.list[i].dur - 1e-9) i++;
-    if (i >= r.list.length) return finishRun(true);
+    if (i >= r.list.length) return r.preview ? endPreview() : finishRun(true);
     const x = r.list[i], at = Math.max(0, r.clock - x.start);
     if (i !== r.i) {
       r.i = i;
       r.cycles = (x.round - 1) * r.cfg.cycles + (x.retention ? r.cfg.cycles : x.cycle - 1);
       setText('#run-label', x.retention ? 'Breath retention' : LABEL[x.type]);
-      setText('#run-where', (r.cfg.rounds > 1 ? `Round ${x.round} of ${r.cfg.rounds}, ` : '') +
+      if (!r.preview) setText('#run-where', (r.cfg.rounds > 1 ? `Round ${x.round} of ${r.cfg.rounds}, ` : '') +
         (x.retention ? 'lungs empty' : `${r.cfg.rounds > 1 ? 'breath' : 'Breath'} ${x.cycle} of ${r.cfg.cycles}`));
       breathSound(r, x.type, Math.max(.1, x.dur - at));
     }
@@ -152,7 +171,7 @@ function frame(now) {
     setText('#run-left', mmss(Math.ceil(r.total - r.clock)) + ' left');
   }
   /* If the phone closes the app, this is saved as an incomplete session the next time it opens */
-  if (now - (r.savedAt || 0) > 2000) { r.savedAt = now; write(RUNNING, record('Incomplete')); }
+  if (!r.preview && now - (r.savedAt || 0) > 2000) { r.savedAt = now; write(RUNNING, record('Incomplete')); }
 }
 
 function pauseRun(on) {
@@ -176,7 +195,7 @@ function record(status) {
 
 async function askStop() {
   if (!RUN || RUN.asking) return;
-  if (RUN.phase === 'countdown') { leaveRun(); return history.back(); }
+  if (RUN.preview || RUN.phase === 'countdown') { leaveRun(); return history.back(); }
   const r = RUN, was = r.paused;
   r.asking = true; pauseRun(true);
   const stop = await confirmBox('Stop this session?', 'It will be saved as incomplete in your activity.', 'Stop and save', 'Keep going');
@@ -208,8 +227,9 @@ function leaveRun() {
 /* Leaving the app pauses a breathwork, so no breaths are missed. A relaxation keeps playing. */
 document.addEventListener('visibilitychange', async () => {
   if (!RUN) return;
+  if (RUN.preview) pauseRun(document.hidden);
   if (!document.hidden) return keepAwake(true);
-  if (RUN.relax || RUN.phase !== 'on' || RUN.asking) return;
+  if (RUN.preview || RUN.relax || RUN.phase !== 'on' || RUN.asking) return;
   const r = RUN;
   write(RUNNING, record('Incomplete'));
   r.asking = true; pauseRun(true);

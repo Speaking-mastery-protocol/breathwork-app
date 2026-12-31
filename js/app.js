@@ -154,7 +154,7 @@ function go(to, replace) {
 window.addEventListener('popstate', e => {
   if (closeDialog) { closeDialog(null); if (RUN) { history.pushState({ v: 'run' }, ''); return; } }
   if (RUN) {
-    if (RUN.phase === 'countdown') leaveRun();
+    if (RUN.preview || RUN.phase === 'countdown') leaveRun();
     else { history.pushState({ v: 'run' }, ''); return askStop(); }
   }
   render(e.state || { v: 'start' });
@@ -326,7 +326,7 @@ const VIEWS = {
     const pic = { in: 'in', top: 'top', out: 'out', hold: lungs === 'empty' ? 'empty' : 'full' };
     return {
       tab: 'create', crumbs: [['Create', { v: 'create' }], [draft.name, { v: 'name' }], last('Steps')],
-      html: `${n ? `<ol class="steplist">${draft.steps.map((s, i) => `<li><span>${stepName(draft.steps, i)}</span><strong>${secText(s.sec)}</strong>${i === n - 1 ? '<button class="btn small" id="undo">Remove</button>' : ''}</li>`).join('')}</ol>` : ''}
+      html: `${n ? `<ol class="steplist">${draft.steps.map((s, i) => `<li><span>${stepName(draft.steps, i)}</span><strong>${secText(s.sec)}</strong>${i === n - 1 ? '<button class="btn small" id="undo">Remove</button>' : ''}</li>`).join('')}</ol><button class="btn wide" id="preview">Preview Session</button>` : ''}
         <h2 class="page-title">${types.length ? `Step ${n + 1}: ${n ? 'what comes next?' : 'how does it begin?'}` : 'That is the most steps a cycle can have'}</h2>
         <div class="gallery types-row">${types.map(t => `<button class="tile-card type" data-type="${t}" aria-pressed="false"><img src="assets/step-${pic[t]}.webp" alt=""><strong>${LABEL[t]}</strong><small>${sub[t]}</small></button>`).join('')}</div>
         <div id="time"></div>
@@ -353,6 +353,7 @@ const VIEWS = {
           box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         });
         if (!n) return;
+        el.querySelector('#preview').onclick = () => startPreview(draft);
         el.querySelector('#undo').onclick = () => { const top = Engine.isPreTop(draft.steps, n - 2); draft.steps.splice(top ? -2 : -1); keepDraft(); redraw(); };
         el.querySelector('#finish').onclick = () => go({ v: 'review' });
       }
@@ -397,7 +398,7 @@ const VIEWS = {
       tab: 'library', crumbs: [LIB, last(w.name)],
       html: `<h2 class="page-title">${esc(w.name)}</h2>${previewOf(p)}
         <h3 class="sub">Levels</h3><div class="chips">${lv.map((_, i) => `<button class="chip${i === n ? ' on' : ''}" data-lv="${i}" aria-pressed="${i === n}">Level ${i + 1}</button>`).join('')}<button class="chip add" id="add">Add level</button></div>
-        ${stepList(p)}
+        ${stepList(p)}<button class="btn wide" id="preview">Preview Session</button>
         <div class="startbar"><button class="btn primary wide" id="start">Start this breathwork</button></div>
         <div class="row">${n || mine ? '<button class="btn" id="edit">Edit times</button>' : ''}${n ? `<button class="btn danger" id="dellv">Delete level ${n + 1}</button>` : ''}
         ${mine ? '<button class="btn" id="rename">Rename</button><button class="btn danger" id="del">Delete breathwork</button>' : ''}</div>`,
@@ -406,6 +407,7 @@ const VIEWS = {
         el.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => go({ ...at, lv: +b.dataset.lv }, true));
         on('#add', () => go({ v: 'level', id: w.id, from: n }));
         on('#edit', () => go({ v: 'level', id: w.id, edit: n }));
+        on('#preview', () => startPreview(p));
         on('#start', () => go({ v: 'cycles', id: w.id, lv: n }));
         on('#dellv', async () => { if (await confirmBox(`Delete level ${n + 1}?`, 'Later levels move down by one. Past sessions stay in your activity.', 'Delete', 'Keep it')) { DB.levels[w.id].splice(n - 1, 1); save(); go({ ...at, lv: n - 1 }, true); } });
         on('#rename', async () => { const v = await askName('Rename breathwork', w.name); if (v) { w.name = v; save(); redraw(); } });
