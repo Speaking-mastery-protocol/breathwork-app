@@ -137,3 +137,23 @@ body.in-session .screen { visibility: hidden; }
 .wheel.three { gap: .4rem; }
 .wheel.three .wheel-col { width: 58px; }
 .switch + .wheel { margin-top: 1rem; }
+
+/* Between rounds */
+#between { margin: 1.4rem 0; }
+.between-pick .btn { min-height: 52px; }
+.between-list { list-style: none; margin: .6rem 0; padding: 0; display: grid; gap: .6rem; }
+.between-list .card { margin: 0; padding: .7rem 1rem; }
+.between-list .auto { border-style: dashed; }
+.between-row { display: flex; align-items: center; gap: .6rem; }
+.between-row span { flex: 1; }
+.between-row small { display: block; }
+.between-row strong { font: 600 1rem var(--font-ui); }
+.between-row [data-del] { padding: 0; width: 44px; border: 0; --text: var(--sink-muted); color: var(--text); }
+.lung-pick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; margin-top: .6rem; }
+.lung { display: flex; align-items: center; justify-content: center; gap: .6rem; padding: .4rem; border-radius: 12px; border: 1px solid var(--olive); background: var(--bg); color: var(--ink); font: 600 .95rem var(--font-ui); cursor: pointer; }
+.lung img { width: 52px; height: 52px; object-fit: contain; }
+.lung.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.between-add { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: .6rem; }
+.between-add .btn { padding: .6rem .4rem; }
+.add-breath { border-color: var(--accent-2); }
+#between ~ .startbar { position: static; }

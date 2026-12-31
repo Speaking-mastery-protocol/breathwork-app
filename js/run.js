@@ -26,7 +26,7 @@ function drawLungs(cv, fill, ms) {
 let soundOn = read('smpb.sound', true);
 function breathSound(run, type, dur) {
   hush(run);
-  if (!soundOn || !run.ctx || type === 'hold') return;
+  if (!soundOn || !run.ctx || type === 'hold' || type === 'rest') return;
   const ctx = run.ctx, t = ctx.currentTime;
   if (!run.noise) {
     run.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -157,9 +157,10 @@ function frame(now) {
     const x = r.list[i], at = Math.max(0, r.clock - x.start);
     if (i !== r.i) {
       r.i = i;
-      r.cycles = (x.round - 1) * r.cfg.cycles + (x.retention ? r.cfg.cycles : x.cycle - 1);
+      r.cycles = (x.round - 1) * r.cfg.cycles + (x.retention || x.between ? r.cfg.cycles : x.cycle - 1);
       setText('#run-label', x.retention ? 'Breath retention' : LABEL[x.type]);
-      if (!r.preview) setText('#run-where', (r.cfg.rounds > 1 ? `Round ${x.round} of ${r.cfg.rounds}, ` : '') +
+      if (x.between) setText('#run-where', `Between round ${x.round} and round ${x.round + 1}`);
+      else if (!r.preview) setText('#run-where', (r.cfg.rounds > 1 ? `Round ${x.round} of ${r.cfg.rounds}, ` : '') +
         (x.retention ? 'lungs empty' : `${r.cfg.rounds > 1 ? 'breath' : 'Breath'} ${x.cycle} of ${r.cfg.cycles}`));
       breathSound(r, x.type, Math.max(.1, x.dur - at));
     }
@@ -189,7 +190,7 @@ function record(status) {
   return {
     id: RUN.id ||= newId(), kind: relax ? 'relax' : 'breath', workId: cfg.id, name: cfg.name, at: RUN.startedAt, status,
     done: Math.round(RUN.clock), total: Math.round(RUN.total || 0),
-    ...(relax ? {} : { level: cfg.level || 0, img: cfg.img || '', steps: cfg.steps, retention: cfg.retention, cycles: cfg.cycles, rounds: cfg.rounds, cyclesDone: RUN.cycles })
+    ...(relax ? {} : { level: cfg.level || 0, img: cfg.img || '', steps: cfg.steps, retention: cfg.retention, cycles: cfg.cycles, rounds: cfg.rounds, ...(cfg.between && cfg.between.length ? { between: cfg.between } : {}), cyclesDone: RUN.cycles })
   };
 }
 

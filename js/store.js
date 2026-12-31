@@ -36,10 +36,11 @@ function importData(text) {
   const okWork = w => w && typeof w.name === 'string' && Array.isArray(w.steps) && w.steps.length &&
     w.steps.every(s => ['in', 'top', 'hold', 'out'].includes(s.type) && okSec(s.sec));
   const okCount = w => w.cycles >= 1 && w.rounds >= 1 && w.cycles <= 20000 && w.rounds <= 50;
+  const okBetween = b => b === undefined || Array.isArray(b) && b.every(s => ['in', 'out', 'hold', 'rest'].includes(s.type) && okSec(s.sec));
   if (!d || d.app !== 'breathwork' || !Array.isArray(d.works) || !Array.isArray(d.sessions)) throw new Error('format');
   let n = 0;
   d.works.filter(w => okWork(w) && (w.cycles === undefined || okCount(w))).forEach(w => { if (!getWork(w.id)) { DB.works.push(w); n++; } });
-  d.sessions.filter(s => s && s.at && (s.kind === 'relax' || okWork(s) && okCount(s))).forEach(s => { if (!DB.sessions.some(x => x.id === s.id)) { DB.sessions.push(s); n++; } });
+  d.sessions.filter(s => s && s.at && (s.kind === 'relax' || okWork(s) && okCount(s) && okBetween(s.between))).forEach(s => { if (!DB.sessions.some(x => x.id === s.id)) { DB.sessions.push(s); n++; } });
   Object.entries(d.levels || {}).forEach(([id, list]) => {
     const w = getWork(id);
     if (!w || !Array.isArray(list)) return;

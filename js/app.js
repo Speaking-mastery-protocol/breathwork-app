@@ -1,8 +1,9 @@
 /***** Screens and navigation *****/
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const LABEL = { in: 'Breathe in', top: 'Top-off breath', hold: 'Hold', out: 'Breathe out' };
+const LABEL = { in: 'Breathe in', top: 'Top-off breath', hold: 'Hold', out: 'Breathe out', rest: 'Breathe normally' };
 const stepName = (steps, i) => Engine.isPreTop(steps, i) ? 'Pre Top-off breath hold' : LABEL[steps[i].type];
+const betweenName = s => s.type === 'hold' ? `Hold, lungs ${s.full ? 'full' : 'empty'}` : LABEL[s.type];
 const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, p = n => String(n).padStart(2, '0'); return (h ? h + ':' + p(m) : m) + ':' + p(s % 60); };
 const minSec = n => `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ''}`;
 const secText = n => n > 60 ? minSec(n) : `${n} second${n > 1 ? 's' : ''}`;
@@ -86,6 +87,8 @@ const upTo = (max, by) => Array.from({ length: max / by + 1 }, (_, i) => i * by)
 const oneWheel = (unit, list, name) => ({ cols: [[unit, list, name]], split: n => [n], join: ([n]) => n });
 const HOLD_WHEEL = { cols: [['min', upTo(Engine.HOLD_MAX / 60, 1), 'Minutes'], ['sec', upTo(59.5, .5), 'Seconds']],
   split: n => [Math.floor(n / 60), n % 60], join: ([m, s]) => Engine.holdSec(m, s) };
+const REST_WHEEL = { cols: [['min', upTo(10, 1), 'Minutes'], ['sec', upTo(59, 1), 'Seconds']],
+  split: n => [Math.floor(n / 60), n % 60], join: ([m, s]) => Math.min(600, Math.max(1, m * 60 + s)) };
 const CYCLE_WHEEL = oneWheel('cycles', upTo(100, 1).slice(1), 'Breath cycles');
 const TIME_WHEEL = { cols: [['h', upTo(3, 1), 'Hours'], ['min', upTo(59, 1), 'Minutes'], ['sec', upTo(59, 1), 'Seconds']],
   split: n => [Math.floor(n / 3600), Math.floor(n / 60) % 60, n % 60], join: ([h, m, s]) => Math.max(1, h * 3600 + m * 60 + s) };
@@ -194,8 +197,17 @@ function chosen(at) {
   if (!w) return null;
   const lv = at.lv || 0, secs = at.secs || levelsOf(w)[lv];
   if (!secs) return null;
-  return { ...withSecs(w, secs), level: lv, cycles: at.cycles || w.cycles, rounds: at.rounds || w.rounds || 1 };
+  const p = { ...withSecs(w, secs), level: lv, cycles: at.cycles || w.cycles, rounds: at.rounds || w.rounds || 1 };
+  p.between = p.rounds > 1 ? betweenSteps(p, at.between) : [];
+  return p;
 }
+/* What to do between rounds: {mode: 'rest', 'hold' or '', rest: seconds, list: the steps around the breath hold}.
+   The last choice for each breathwork is remembered on this device. */
+const BETWEEN = 'smpb.between';
+const betweenSteps = (p, b) => !b || !b.mode ? [] : b.mode === 'rest' ? [{ type: 'rest', sec: b.rest }] : Engine.fitBetween(p, b.list);
+const newBetween = () => ({ mode: '', rest: 30, list: [{ type: 'hold', sec: 15, full: true }] });
+const betweenOf = s => !s.between || !s.between.length ? newBetween() : s.between.length === 1 && s.between[0].type === 'rest'
+  ? { ...newBetween(), mode: 'rest', rest: s.between[0].sec } : { ...newBetween(), mode: 'hold', list: s.between.filter(x => !x.auto) };
 const START = ['Start', { v: 'start' }], PICK = ['Choose', { v: 'pick' }], BREATH = ['Breathwork', { v: 'breath' }], LIB = ['Library', { v: 'library' }];
 const last = l => [l];
 
@@ -265,7 +277,7 @@ const VIEWS = {
         });
         const keep = () => byTime ? { ...at, goal } : { ...at, count: cycles };
         el.querySelectorAll('[data-by]').forEach(b => b.onclick = () => go({ ...keep(), by: b.dataset.by }, true));
-        el.querySelector('#next').onclick = () => { const to = { ...keep(), cycles }; history.replaceState(to, ''); go({ ...to, v: 'rounds' }); };
+        el.querySelector('#next').onclick = () => { const to = { ...keep(), cycles }; history.replaceState(to, ''); go({ between: read(BETWEEN, {})[at.id], ...to, v: 'rounds' }); };
       }
     };
   },
@@ -276,12 +288,19 @@ const VIEWS = {
     return {
       tab: 'start', crumbs: [START, PICK, BREATH, [p.name, { v: 'work', id: at.id, lv: at.lv }], ['Breath cycles', { ...at, v: 'cycles' }], last('Rounds')],
       html: `<h2 class="page-title">How many rounds?</h2>${chips(ROUNDS, p.rounds, 'data-n')}
+        ${p.rounds > 1 ? '<div id="between"></div>' : ''}
         <div class="gallery facts"><div class="tile"><small>Breath cycles</small><strong>${p.cycles} per round</strong></div>
-        <div class="tile"><small>Rounds</small><strong>${p.rounds}</strong></div><div class="tile"><small>Total time</small><strong>${mmss(Engine.totalSec(p))}</strong></div></div>
+        <div class="tile"><small>Rounds</small><strong>${p.rounds}</strong></div><div class="tile"><small>Total time</small><strong id="total"></strong></div></div>
         <div class="startbar"><button class="btn primary big wide" id="start">Start session</button></div>`,
       bind: el => {
-        el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => go({ ...at, rounds: +b.dataset.n }, true));
-        el.querySelector('#start').onclick = () => startRun(p);
+        const b = at.between || newBetween(), total = () => { el.querySelector('#total').textContent = mmss(Engine.totalSec(p)); };
+        el.querySelectorAll('[data-n]').forEach(x => x.onclick = () => go({ ...at, between: b, rounds: +x.dataset.n }, true));
+        el.querySelector('#start').onclick = () => {
+          if (p.rounds > 1) write(BETWEEN, { ...read(BETWEEN, {}), [at.id]: b });
+          startRun(p);
+        };
+        if (p.rounds > 1) bindBetween(el.querySelector('#between'), p, b, () => { history.replaceState({ ...at, between: b }, ''); p.between = betweenSteps(p, b); total(); });
+        total();
       }
     };
   },
@@ -502,8 +521,8 @@ const VIEWS = {
       html: `<div class="title-row"><h2 class="page-title">${esc(s.name)}</h2>${status(s)}</div>${relax ? '' : previewOf(s)}
         <div class="gallery facts">${fact('Started', timeOf(s))}${fact('Time', s.status === 'Complete' ? mmss(s.done) : `${mmss(s.done)} of ${mmss(s.total)}`)}
         ${relax ? '' : fact('Breath cycles', s.status === 'Complete' ? s.cycles * s.rounds : `${s.cyclesDone} of ${s.cycles * s.rounds}`) + fact('Rounds', s.rounds) + fact('Level', (s.level || 0) + 1)}</div>
-        ${relax ? '' : stepList(s) + (getWork(s.workId) ? '<div class="startbar"><button class="btn primary wide" id="again">Do this session again</button></div>' : '')}`,
-      bind: el => { const b = el.querySelector('#again'); if (b) b.onclick = () => go({ v: 'rounds', id: s.workId, lv: s.level, secs: secsOf(s), cycles: s.cycles, rounds: s.rounds }); }
+        ${relax ? '' : stepList(s) + (s.between ? `<h3 class="sub">Between rounds</h3><ol class="steplist">${s.between.map(x => `<li><span>${betweenName(x)}</span><strong>${secText(x.sec)}</strong></li>`).join('')}</ol>` : '') + (getWork(s.workId) ? '<div class="startbar"><button class="btn primary wide" id="again">Do this session again</button></div>' : '')}`,
+      bind: el => { const b = el.querySelector('#again'); if (b) b.onclick = () => go({ v: 'rounds', id: s.workId, lv: s.level, secs: secsOf(s), cycles: s.cycles, rounds: s.rounds, between: betweenOf(s) }); }
     };
   }
 };
@@ -511,6 +530,53 @@ const status = s => `<span class="status ${s.status === 'Complete' ? 'done' : 'w
 const timeOf = s => new Date(s.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayLabel = k => keyDate(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const activityCrumb = k => { const d = keyDate(k); return ['Activity', { v: 'activity', month: [d.getFullYear(), d.getMonth()] }]; };
+
+/* ---------- Between rounds ---------- */
+/* Changes b (see newBetween) and calls changed() after every change */
+function bindBetween(el, p, b, changed) {
+  const start = Engine.fullAtEnd(p);
+  /* The steps as shown and saved. The automatic last breath is worked out again each time. */
+  const setList = list => { b.list = Engine.fitBetween(p, list).filter(s => !s.auto); };
+  const without = i => b.list.filter((_, n) => n !== i);
+  const breath = full => ({ type: full ? 'out' : 'in', sec: Engine.BREATH_SEC });
+  const holdRow = (s, i) => `<div class="lung-pick" role="group" aria-label="Lungs">${[true, false].map(f => `<button class="lung${s.full === f ? ' on' : ''}" data-full="${i}" data-to="${f ? 1 : ''}" aria-pressed="${s.full === f}"><img src="assets/lungs-${f ? 'full' : 'empty'}.webp" alt="">${f ? 'Full' : 'Empty'}</button>`).join('')}</div>`;
+  function draw() {
+    const all = Engine.fitBetween(p, b.list), last = b.list.at(-1), room = b.list.length <= Engine.MAX_BETWEEN - 2;
+    const holds = b.list.filter(s => s.type === 'hold').length;
+    el.innerHTML = `<h2 class="page-title">What to do in between rounds?</h2>
+      <div class="gallery two between-pick">${[['rest', 'Breathe normally'], ['hold', 'Breath hold']].map(([k, l]) => `<button class="btn${b.mode === k ? ' active' : ''}" data-mode="${k}" aria-pressed="${b.mode === k}">${l}</button>`).join('')}</div>
+      ${b.mode ? '' : '<p class="muted">Nothing chosen: the next round starts right away.</p>'}
+      ${b.mode === 'rest' ? `<h3 class="sub">How long is the break?</h3>${wheelHtml(REST_WHEEL)}` : ''}
+      ${b.mode === 'hold' ? `<button class="btn wide add-breath" data-add="first"${room ? '' : ' disabled'}>+ Add 1 breath</button>
+        <ol class="between-list">${all.map((s, i) => `<li class="card${s.auto ? ' auto' : ''}"><div class="between-row"><span>${s.type === 'hold' ? 'Hold' : LABEL[s.type]}${s.auto ? '<small class="muted">Added so the next round can start</small>' : ''}</span>
+          ${s.auto ? `<strong>${shortSec(s.sec)}</strong>` : `<button class="btn time-btn" data-time="${i}" aria-label="Change the time of step ${i + 1}, ${betweenName(s).toLowerCase()}">${shortSec(s.sec)}</button>`}
+          ${!s.auto && !(s.type === 'hold' && holds === 1) && Engine.fitBetween(p, without(i)).filter(x => !x.auto).length < b.list.length ? `<button class="btn ghost" data-del="${i}" aria-label="Remove step ${i + 1}, ${betweenName(s).toLowerCase()}">✕</button>` : ''}</div>
+          ${s.type === 'hold' ? holdRow(s, i) : ''}</li>`).join('')}</ol>
+        <div class="between-add"><button class="btn add-breath" data-add="breath"${room ? '' : ' disabled'}>+ Add 1 breath</button>${last.type === 'hold' ? '' : `<button class="btn" data-add="hold"${room ? '' : ' disabled'}>+ Add hold</button>`}${last.type === 'rest' ? '' : `<button class="btn" data-add="rest"${room ? '' : ' disabled'}>+ Breathe normally</button>`}</div>` : ''}`;
+    const on = (attr, f) => el.querySelectorAll(`[data-${attr}]`).forEach(x => x.onclick = () => f(x.dataset[attr], x));
+    const update = () => { changed(); draw(); };
+    on('mode', k => { b.mode = b.mode === k ? '' : k; if (b.mode === 'hold') setList(b.list); update(); });
+    if (b.mode === 'rest') bindWheel(el, b.rest, REST_WHEEL, n => { if (n !== b.rest) { b.rest = n; changed(); } });
+    on('add', k => {
+      const full = Engine.fullAfter(start, b.list);
+      setList(k === 'first' ? [breath(start), breath(!start), ...b.list] : [...b.list, k === 'breath' ? breath(full) : k === 'hold' ? { type: 'hold', sec: 15, full } : { type: 'rest', sec: 20 }]);
+      update();
+    });
+    on('time', async i => {
+      const s = b.list[i], kind = { hold: null, rest: REST_WHEEL }[s.type], n = await askTime(betweenName(s), s.sec, kind === undefined ? Engine.times(s.type) : kind);
+      if (n && el.isConnected) { b.list = b.list.map(x => x === s ? { ...s, sec: n } : x); update(); }
+    });
+    on('del', i => { setList(without(+i)); update(); });
+    /* Changing between full and empty also takes away the breath that led to the hold, if there is one */
+    on('full', (i, x) => {
+      const n = +i, full = !!x.dataset.to;
+      if (b.list[n].full === full) return;
+      setList(b.list.map((s, j) => j === n ? { ...s, full } : s).filter((s, j) => !(j === n - 1 && (s.type === 'in' || s.type === 'out'))));
+      update();
+    });
+  }
+  draw();
+}
 
 /* ---------- Colours ---------- */
 function themePage() {

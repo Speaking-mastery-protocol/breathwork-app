@@ -36,8 +36,28 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
   const isHold = type => type === 'hold' || type === 'retention';
   const holdSec = (min, sec) => Math.min(HOLD_MAX, Math.max(0.5, min * 60 + sec));
 
+  /* Between two rounds: a list of in, out, hold ({full: true or false}) and rest (breathe normally).
+     The lungs can only be held full after a breath in and empty after a breath out, so `fitBetween` adds a breath that
+     is missing and drops one that is not possible. The last one may be marked `auto`: it gets the lungs ready for the
+     next round. After breathing normally the lungs count as empty. */
+  const BREATH_SEC = 3, MAX_BETWEEN = 20;
+  const fullAfter = (full, list) => list.reduce((f, s) => ({ in: true, out: false, rest: false })[s.type] ?? f, full);
+  const fullAtEnd = p => lungsAfter(p.steps) !== 'empty';
+  function fitBetween(p, list) {
+    let full = fullAtEnd(p);
+    const out = [], breath = extra => { out.push({ type: full ? 'out' : 'in', sec: BREATH_SEC, ...extra }); full = !full; };
+    list.forEach(s => {
+      if (s.type === 'in' || s.type === 'out') { if ((s.type === 'in') === full) return; full = !full; }
+      if (s.type === 'hold' && s.full !== full) breath();
+      if (s.type === 'rest') full = false;
+      out.push(s);
+    });
+    if (out.length && out.at(-1).type !== 'rest' && full !== (p.steps[0].type === 'out')) breath({ auto: true });
+    return out;
+  }
+
   const cycleSec = p => p.steps.reduce((n, s) => n + s.sec, 0);
-  const totalSec = p => (cycleSec(p) * p.cycles + (p.retention || 0)) * p.rounds;
+  const totalSec = p => (cycleSec(p) * p.cycles + (p.retention || 0)) * p.rounds + (p.between || []).reduce((n, s) => n + s.sec, 0) * (p.rounds - 1);
 
   /* A round of about `sec` seconds, in whole breath cycles, so a session never stops in the middle of a breath */
   const cyclesFor = (p, sec) => Math.max(1, Math.round(sec / cycleSec(p)));
@@ -51,11 +71,13 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
       for (let cycle = 1; cycle <= p.cycles; cycle++)
         p.steps.forEach((s, step) => list.push({ type: s.type, dur: s.sec, round, cycle, step }));
       if (p.retention) list.push({ type: 'hold', retention: true, dur: p.retention, round, cycle: p.cycles, step: p.steps.length });
+      if (round < p.rounds) (p.between || []).forEach(s => list.push({ type: s.type, between: true, dur: s.sec, round, cycle: p.cycles, step: -1 }));
     }
     /* how much of its shared breath each in/out covers */
     let group = null;
     const groups = [];
     list.forEach(x => {
+      if (x.type === 'rest') group = null;
       if (x.type !== 'in' && x.type !== 'out') return;
       if (!group || group.type !== x.type) groups.push(group = { type: x.type, sum: 0, items: [] });
       group.sum += x.dur; group.items.push(x);
@@ -69,12 +91,13 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
       });
     });
     let fill = list[0].type === 'out' ? 1 : 0, size = 1, t = 0;
-    list.forEach(x => {
+    list.forEach((x, i) => {
+      if (x.type === 'rest') { x.from = fill; x.to = list[i + 1].type === 'out' ? 1 : 0; }
       if (x.from === undefined) x.from = x.to = fill;
       fill = x.to;
       x.sizeFrom = size;
       if (x.type === 'top') size = EXPAND;
-      if (x.type === 'out') size = 1;
+      if (x.type === 'out' || x.type === 'rest') size = 1;
       x.sizeTo = size;
       x.start = t; t += x.dur;
     });
@@ -84,10 +107,15 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
   /* The lungs at `sec` seconds into a phase: fill 0..1 and size (1 = normal) */
   function lungsAt(x, sec) {
     const k = Math.min(1, Math.max(0, sec / x.dur));
-    const fill = x.from + (x.to - x.from) * k;
+    let fill = x.from + (x.to - x.from) * k;
+    if (x.type === 'rest') {
+      /* Quiet breaths of about 5 seconds, half as deep, starting and ending where the lungs need to be */
+      const calmSec = Math.min(2, x.dur / 3), breaths = Math.max(1, Math.round(x.dur / 5));
+      fill = Math.min(1, x.from * Math.max(0, 1 - sec / calmSec) + x.to * Math.max(0, 1 - (x.dur - sec) / calmSec) + .25 * (1 - Math.cos(2 * Math.PI * breaths * k)));
+    }
     let size = x.sizeFrom;
     if (x.type === 'top') size += (x.sizeTo - x.sizeFrom) * k;
-    if (x.type === 'out') size += (x.sizeTo - x.sizeFrom) * Math.min(1, sec / Math.min(SHRINK_SEC, x.dur));
+    if (x.type === 'out' || x.type === 'rest') size += (x.sizeTo - x.sizeFrom) * Math.min(1, sec / Math.min(SHRINK_SEC, x.dur));
     /* Holding air: a slight pulse that starts and ends at rest. Empty lungs stay still. */
     if (x.type === 'hold' && x.from > 0) {
       const beats = Math.max(1, Math.round(x.dur / 1.5));
@@ -96,6 +124,6 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
     return { fill, size };
   }
 
-  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, cyclesFor, cycleSec, totalSec, timeline, lungsAt };
+  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, BREATH_SEC, MAX_BETWEEN, fullAfter, fullAtEnd, fitBetween, cyclesFor, cycleSec, totalSec, timeline, lungsAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

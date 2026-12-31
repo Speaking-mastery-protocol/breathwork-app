@@ -53,3 +53,23 @@ test('choices for the next step follow the document', () => {
   assert.deepEqual([E.times('out')[0], E.times('in')[2], E.times('out').at(-1), E.times('out').length], [.5, 1.5, 10, 20]);
   assert.deepEqual([[0, 0], [0, 7.5], [0, 45], [1, 30], [3, 0], [3, 20]].map(a => E.holdSec(...a)), [.5, 7.5, 45, 90, 180, 180]);
 });
+
+test('between rounds: breaths that a hold needs are added, and the lungs never jump', () => {
+  const p = { steps: S(['in', 4], ['out', 4]), cycles: 2, rounds: 3 }, H = (sec, full) => ({ type: 'hold', sec, full });
+  const line = l => l.map(s => s.type + s.sec + (s.auto ? '*' : '')).join(' ');
+  assert.equal(line(E.fitBetween(p, [H(15, true)])), 'in3 hold15 out3*');
+  assert.equal(line(E.fitBetween(p, [H(15, false)])), 'hold15');
+  assert.equal(line(E.fitBetween(p, [])), '');
+  assert.equal(line(E.fitBetween(p, S(['out', 2]).concat(H(5, true)))), 'in3 hold5 out3*');
+  /* The example from the request */
+  const list = [...S(['in', 3]), H(15, true), ...S(['out', 3]), H(60, false), ...S(['in', 3]), H(15, true), ...S(['rest', 20])];
+  assert.deepEqual(E.fitBetween(p, list), list);
+  const top = { steps: S(['out', 2], ['in', 4], ['hold', 1], ['top', 1]), cycles: 2, rounds: 2 };
+  for (const [q, l] of [[p, list], [p, [H(9, true)]], [p, [H(9, false)]], [p, S(['rest', 1])], [p, S(['rest', 7], ['in', 3], ['rest', 30])], [top, list], [top, [H(5, false)]], [top, S(['rest', 9])]]) {
+    const s = { ...q, between: E.fitBetween(q, l) }, t = E.timeline(s);
+    t.slice(1).forEach((x, i) => { const a = E.lungsAt(t[i], t[i].dur), b = E.lungsAt(x, 0); near(a.fill, b.fill); near(a.size, b.size); });
+    t.forEach(x => { for (let k = 0; k <= 20; k++) { const f = E.lungsAt(x, x.dur * k / 20).fill; assert.ok(f >= -1e-9 && f <= 1 + 1e-9); } });
+    near(t.at(-1).start + t.at(-1).dur, E.totalSec(s));
+    assert.equal(t.filter(x => x.between).length, s.between.length * (s.rounds - 1));
+  }
+});
