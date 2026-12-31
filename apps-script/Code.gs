@@ -2,10 +2,10 @@
  * @OnlyCurrentDoc
  *
  * Setup (once):
- *   1. Run `setup` in the editor and allow access. It adds the tabs and a "Start here" tab with your connect link.
+ *   1. Run "setup" in the editor and allow access. It adds the tabs and a "Start here" tab with your connect link.
  *   2. Deploy > New deployment > Web app. Execute as: Me. Who has access: Anyone.
  *   3. Put the web app address in js/config.js of the app.
- * The sync code is made by `setup` and kept in this Sheet only, never in this file.
+ * The sync code is made by "setup" and kept in this Sheet only, never in this file.
  *****/
 const APP_URL = 'https://speaking-mastery-protocol.github.io/breathwork-app/';
 const BASE = ['Key', 'Seq', 'Updated', 'Deleted'];
