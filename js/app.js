@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LABEL = { in: 'Breathe in', top: 'Top-off breath', hold: 'Hold', out: 'Breathe out' };
-const stepName = (steps, i) => Engine.isPreTop(steps, i) ? 'Hold before the top-off' : LABEL[steps[i].type];
+const stepName = (steps, i) => Engine.isPreTop(steps, i) ? 'Pre Top-off breath hold' : LABEL[steps[i].type];
 const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, p = n => String(n).padStart(2, '0'); return (h ? h + ':' + p(m) : m) + ':' + p(s % 60); };
 const minSec = n => `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ''}`;
 const secText = n => n > 60 ? minSec(n) : `${n} second${n > 1 ? 's' : ''}`;
@@ -326,7 +326,7 @@ const VIEWS = {
     if (!draft.name) return null;
     const n = draft.steps.length, types = Engine.nextTypes(draft.steps), ok = Engine.canFinish(draft.steps);
     const lungs = Engine.lungsAfter(draft.steps);
-    const sub = { in: 'Fill the lungs', top: Engine.readyToTop(draft.steps) ? 'One more sip of air' : 'A short hold, then one more sip of air', hold: lungs === 'empty' ? 'Lungs empty' : 'Lungs full', out: 'Empty the lungs' };
+    const sub = { in: 'Fill the lungs', top: 'A short pause, then one more sip of air', hold: lungs === 'empty' ? 'Lungs empty' : 'Lungs full', out: 'Empty the lungs' };
     const pic = { in: 'in', top: 'top', out: 'out', hold: lungs === 'empty' ? 'empty' : 'full' };
     return {
       tab: 'create', crumbs: [['Create', { v: 'create' }], [draft.name, { v: 'name' }], last('Steps')],
@@ -340,17 +340,16 @@ const VIEWS = {
           el.querySelectorAll('[data-type]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
           const t = b.dataset.type, box = el.querySelector('#time');
           const add = (...steps) => { draft.steps.push(...steps); keepDraft(); redraw(); };
-          if (t === 'top' && !Engine.readyToTop(draft.steps)) {
-            /* The short hold is added together with the top-off */
-            const pick = {}, btn = '#add-top';
-            box.innerHTML = `<h3 class="sub">Hold before the top-off</h3>${chips(Engine.SIPS, null, 'data-pre', n => n + ' s')}<h3 class="sub">Top-off breath</h3>${chips(Engine.SIPS, null, 'data-top', n => n + ' s')}
-              <button class="btn primary wide" id="add-top" disabled>Add hold and top-off breath</button>`;
-            ['pre', 'top'].forEach(k => box.querySelectorAll(`[data-${k}]`).forEach((c, _, all) => c.onclick = () => {
-              pick[k] = +c.dataset[k];
+          if (t === 'top') {
+            /* Its own short hold comes first and is added together with it */
+            box.innerHTML = `<h3 class="sub">Select the length of the pause between the breathe in and top-off breath</h3>${chips(Engine.SIPS, null, 'data-pre', secText)}<div id="top-time"></div>`;
+            box.querySelectorAll('[data-pre]').forEach((c, _, all) => c.onclick = () => {
               all.forEach(x => { x.classList.toggle('on', x === c); x.setAttribute('aria-pressed', x === c); });
-              box.querySelector(btn).disabled = !(pick.pre && pick.top);
-            }));
-            box.querySelector(btn).onclick = () => add({ type: 'hold', sec: pick.pre }, { type: 'top', sec: pick.top });
+              const next = box.querySelector('#top-time');
+              next.innerHTML = `<h3 class="sub">Select the length of the top-off breath</h3>${chips(Engine.SIPS, null, 'data-top', secText)}`;
+              next.querySelectorAll('[data-top]').forEach(x => x.onclick = () => add({ type: 'hold', sec: +c.dataset.pre }, { type: 'top', sec: +x.dataset.top }));
+              next.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+            });
           } else if (Engine.isHold(t)) {
             let sec = 5;
             box.innerHTML = `<h3 class="sub">Hold for how long?</h3>${wheelHtml()}<button class="btn primary wide" id="add-hold"></button>`;

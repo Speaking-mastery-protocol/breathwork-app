@@ -132,3 +132,4 @@ body.in-session .screen { visibility: hidden; }
 .own { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
 .own label { margin: 0; }
 .themed .start-btn { background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--accent) 16%, var(--surface)), var(--surface) 70%); }
+#time [data-pre], #time [data-top] { font-size: .95rem; } #time .chips:has([data-pre], [data-top]) { grid-template-columns: repeat(2, minmax(0, 170px)); }

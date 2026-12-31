@@ -40,9 +40,7 @@ test('choices for the next step follow the document', () => {
   assert.equal(n(), 'in,out');
   assert.equal(n(['in', 4]), 'hold,top,out');
   assert.equal(n(['in', 4], ['top', 1]), 'hold,out');
-  assert.equal(n(['in', 4], ['hold', 1]), 'top,out');
-  assert.equal(n(['in', 4], ['hold', .5]), 'top,out');
-  assert.equal(n(['in', 4], ['hold', 5]), 'out', 'a top-off needs a hold of 1 second or less');
+  assert.equal(n(['in', 4], ['hold', .5]), 'out', 'a top-off comes only right after a breath in');
   assert.equal(n(['in', 4], ['top', 1], ['hold', 1]), 'out');
   assert.equal(n(['out', 4]), 'hold,in');
   assert.equal(n(['out', 2], ['hold', 3]), 'in,out');

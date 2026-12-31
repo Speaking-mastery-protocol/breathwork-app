@@ -12,8 +12,7 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
       steps[0] && steps[0].type === 'out' ? 'full' : 'empty');
   }
 
-  /* The short hold is already there */
-  const readyToTop = steps => { const [a, b] = steps.slice(-2); return !!b && a.type === 'in' && b.type === 'hold' && b.sec <= 1; };
+  /* The hold that belongs to a top-off breath: the short pause between the breath in and the top-off */
   const isPreTop = (steps, i) => !!steps[i + 1] && steps[i].type === 'hold' && steps[i + 1].type === 'top';
 
   /* Which steps may come next when building a breathwork */
@@ -21,11 +20,11 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
     if (!steps.length) return ['in', 'out'];
     if (steps.length >= MAX_STEPS) return [];
     const last = steps[steps.length - 1].type, lungs = lungsAfter(steps);
-    /* A top-off needs a short hold after a breath in. Choosing it right after the breath in adds that hold too. */
+    /* A top-off is only possible right after a breath in. Choosing it adds its own short hold first, so it takes two steps. */
     if (last === 'in') return steps.length <= MAX_STEPS - 2 ? ['hold', 'top', 'out'] : ['hold', 'out'];
     if (last === 'top') return ['hold', 'out'];
     if (last === 'out') return ['hold', 'in'];
-    return lungs === 'topped' ? ['out'] : lungs === 'full' ? (readyToTop(steps) ? ['top', 'out'] : ['out']) : ['in', 'out'];
+    return lungs === 'topped' ? ['out'] : lungs === 'full' ? ['out'] : ['in', 'out'];
   }
   const canFinish = steps => steps.some(s => s.type === 'in') && steps.some(s => s.type === 'out');
   const BREATHS = Array.from({ length: 20 }, (_, i) => (i + 1) / 2);   /* 0.5 to 10 seconds, in half seconds */
@@ -94,6 +93,6 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
     return { fill, size };
   }
 
-  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, readyToTop, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, cycleSec, totalSec, timeline, lungsAt };
+  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, cycleSec, totalSec, timeline, lungsAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
