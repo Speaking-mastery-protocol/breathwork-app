@@ -79,74 +79,70 @@ const tile = (attrs, inner) => `<button class="tile-card" ${attrs}>${inner}</but
 const workTile = (w, to) => tile(`data-go='${esc(JSON.stringify(to))}'`,
   `${previewOf(w)}<strong>${esc(w.name)}</strong><small>${plural(levelsOf(w).length, 'level')}, ${secText(Engine.cycleSec(w))} per breath cycle</small>`);
 
-/* ---------- Minutes and seconds wheel, for holds ---------- */
+/* ---------- Time wheel ---------- */
 const WHEEL_ROW = 44;
-/* Each wheel: unit, highest number, step between numbers, name */
-const WHEELS = [['min', Engine.HOLD_MAX / 60, 1, 'Minutes'], ['sec', 59.5, .5, 'Seconds']];
-const wheelHtml = () => `<div class="wheel">${WHEELS.map(([u, max, by, name]) => `<div class="wheel-part">
-  <div class="wheel-col" data-unit="${u}" tabindex="0" role="spinbutton" aria-label="${name}" aria-valuemin="0" aria-valuemax="${max}">${Array.from({ length: max / by + 1 }, (_, i) => `<div class="wheel-n" data-n="${i * by}">${i * by}</div>`).join('')}</div>
+const upTo = (max, by) => Array.from({ length: max / by + 1 }, (_, i) => i * by);
+/* A step with a list of allowed times gets one wheel of seconds. Holds get minutes and seconds. */
+const wheelsFor = times => times ? [['sec', times, 'Seconds']] : [['min', upTo(Engine.HOLD_MAX / 60, 1), 'Minutes'], ['sec', upTo(59.5, .5), 'Seconds']];
+const wheelHtml = times => `<div class="wheel${times && times.length < 4 ? ' short' : ''}">${wheelsFor(times).map(([u, list, name]) => `<div class="wheel-part">
+  <div class="wheel-col" data-unit="${u}" tabindex="0" role="spinbutton" aria-label="${name}" aria-valuemin="${list[0]}" aria-valuemax="${list.at(-1)}">${list.map((n, i) => `<div class="wheel-n" data-i="${i}">${n}</div>`).join('')}</div>
   <span>${u}</span></div>`).join('')}</div>`;
 /* Starts at `value` seconds and calls onChange(seconds) with every new time */
-function bindWheel(el, value, onChange) {
-  const cols = [...el.querySelectorAll('.wheel-col')], max = WHEELS.map(w => w[1]), by = WHEELS.map(w => w[2]);
-  const at = i => Math.min(max[i], Math.max(0, Math.round(cols[i].scrollTop / WHEEL_ROW) * by[i]));
-  const turn = (i, n, smooth) => cols[i].scrollTo({ top: Math.min(max[i], Math.max(0, n)) / by[i] * WHEEL_ROW, behavior: smooth && !calm.matches ? 'smooth' : 'instant' });
+function bindWheel(el, value, times, onChange) {
+  const cols = [...el.querySelectorAll('.wheel-col')], lists = wheelsFor(times).map(w => w[1]);
+  const row = (i, n) => Math.min(lists[i].length - 1, Math.max(0, n));
+  const rowNow = i => row(i, Math.round(cols[i].scrollTop / WHEEL_ROW));
+  const at = i => lists[i][rowNow(i)];
+  const turn = (i, n, smooth) => cols[i].scrollTo({ top: row(i, n) * WHEEL_ROW, behavior: smooth && !calm.matches ? 'smooth' : 'instant' });
+  /* The last time in the list that is not longer than n */
+  const show = (i, n, smooth) => turn(i, lists[i].filter(x => x <= n).length - 1, smooth);
+  const showAll = (sec, smooth) => times ? show(0, sec, smooth) : (show(0, Math.floor(sec / 60), smooth), show(1, sec % 60, smooth));
   const mark = () => {
     cols.forEach((c, i) => {
-      const n = at(i);
-      if (c.getAttribute('aria-valuenow') === String(n)) return;
-      c.setAttribute('aria-valuenow', n);
+      if (c.getAttribute('aria-valuenow') === String(at(i))) return;
+      c.setAttribute('aria-valuenow', at(i));
       c.querySelectorAll('.on').forEach(x => x.classList.remove('on'));
-      c.children[n / by[i]].classList.add('on');
+      c.children[rowNow(i)].classList.add('on');
     });
-    onChange(Engine.holdSec(at(0), at(1)));
+    onChange(times ? at(0) : Engine.holdSec(at(0), at(1)));
   };
   /* Once the wheels stop, they move to the nearest time that is allowed */
   let timer;
   const settle = () => {
-    const now = at(0) * 60 + at(1), ok = Engine.holdSec(at(0), at(1));
-    if (now !== ok) { turn(0, Math.floor(ok / 60), true); turn(1, ok % 60, true); }
+    if (times) return;
+    const ok = Engine.holdSec(at(0), at(1));
+    if (at(0) * 60 + at(1) !== ok) showAll(ok, true);
   };
   cols.forEach((c, i) => {
     c.addEventListener('scroll', () => { mark(); clearTimeout(timer); timer = setTimeout(settle, 160); });
-    c.addEventListener('click', e => { if (e.target.dataset.n) turn(i, +e.target.dataset.n, true); });
+    c.addEventListener('click', e => { if (e.target.dataset.i) turn(i, +e.target.dataset.i, true); });
     c.addEventListener('keydown', e => {
       const step = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 }[e.key];
-      if (step) { e.preventDefault(); turn(i, at(i) + step * by[i]); }
+      if (step) { e.preventDefault(); turn(i, rowNow(i) + step); }
     });
   });
-  turn(0, Math.floor(value / 60)); turn(1, value % 60);
+  showAll(value);
   mark();
 }
-const askHold = (title, value) => dialog(`<h2>${esc(title)}</h2>${wheelHtml()}
-  <div class="row"><button class="btn" data-close>Cancel</button><button class="btn primary" id="set-hold" autofocus>Set time</button></div>`, (m, done) => {
+const askTime = (title, value, times) => dialog(`<h2>${esc(title)}</h2>${wheelHtml(times)}
+  <div class="row"><button class="btn" data-close>Cancel</button><button class="btn primary" id="set-time" autofocus>Set time</button></div>`, (m, done) => {
   let now = value;
-  bindWheel(m, value, n => { now = n; });
-  m.querySelector('#set-hold').onclick = () => done(now);
+  bindWheel(m, value, times, n => { now = n; });
+  m.querySelector('#set-time').onclick = () => done(now);
 });
 
 /* ---------- Editing the time of each step (levels, and changes for one session) ---------- */
-function timesEditor(w, secs) {
-  const rows = [...w.steps.map((s, i) => [stepName(w.steps, i), s.type]), ...(w.retention ? [['Breath retention', 'retention']] : [])];
-  return `<div class="card times">${rows.map(([l, t], i) => `<div class="time-row"><span><small class="muted">${t === 'retention' ? 'After the last breath' : 'Step ' + (i + 1)}</small>${l}</span>
-    ${!Engine.timesAt(w.steps, i) ? `<button class="btn hold-time" id="sec-${i}" data-hold="${i}" aria-label="Change the time of ${esc(l.toLowerCase())}, step ${i + 1}"></button>` : `<div class="stepper"><button class="btn" data-less="${i}" aria-label="Less time for step ${i + 1}">−</button><output id="sec-${i}"></output><button class="btn" data-more="${i}" aria-label="More time for step ${i + 1}">+</button></div>`}</div>`).join('')}</div>`;
+const timeNames = w => [...w.steps.map((_, i) => stepName(w.steps, i)), ...(w.retention ? ['Breath retention'] : [])];
+function timesEditor(w) {
+  return `<div class="card times">${timeNames(w).map((l, i) => `<div class="time-row"><span><small class="muted">${w.steps[i] ? 'Step ' + (i + 1) : 'After the last breath'}</small>${l}</span>
+    <button class="btn time-btn" data-time="${i}" aria-label="Change the time of ${esc(l.toLowerCase())}, step ${i + 1}"></button></div>`).join('')}</div>`;
 }
 function bindTimes(el, w, secs) {
-  const types = secs.map((_, i) => w.steps[i] ? w.steps[i].type : 'retention');
-  const options = i => Engine.timesAt(w.steps, i);   /* none: the wheel */
-  const show = i => {
-    el.querySelector('#sec-' + i).textContent = shortSec(secs[i]);
-    const o = options(i);
-    if (!o) return;
-    el.querySelector(`[data-less="${i}"]`).disabled = secs[i] <= o[0];
-    el.querySelector(`[data-more="${i}"]`).disabled = secs[i] >= o.at(-1);
-  };
-  secs.forEach((_, i) => {
-    show(i);
-    const hold = el.querySelector(`[data-hold="${i}"]`);
-    if (hold) { hold.onclick = async () => { const n = await askHold(types[i] === 'retention' ? 'Breath retention time' : 'Hold time', secs[i]); if (n) { secs[i] = n; show(i); } }; return; }
-    el.querySelector(`[data-less="${i}"]`).onclick = () => { secs[i] = options(i).filter(n => n < secs[i]).at(-1); show(i); };
-    el.querySelector(`[data-more="${i}"]`).onclick = () => { secs[i] = options(i).find(n => n > secs[i]); show(i); };
+  const names = timeNames(w);
+  el.querySelectorAll('[data-time]').forEach((b, i) => {
+    const show = () => { b.textContent = shortSec(secs[i]); };
+    show();
+    b.onclick = async () => { const n = await askTime(names[i], secs[i], Engine.timesAt(w.steps, i)); if (n) { secs[i] = n; show(); } };
   });
 }
 
@@ -235,7 +231,7 @@ const VIEWS = {
     const secs = secsOf(p);
     return {
       tab: 'start', crumbs: [START, PICK, BREATH, [p.name, { v: 'work', id: at.id, lv: at.lv }], last('Customize')],
-      html: `<h2 class="page-title">Times for this session</h2><p class="muted">The saved breathwork stays the same.</p>${timesEditor(p, secs)}
+      html: `<h2 class="page-title">Times for this session</h2><p class="muted">The saved breathwork stays the same.</p>${timesEditor(p)}
         <div class="startbar"><button class="btn primary wide" id="next">Continue</button></div>`,
       bind: el => { bindTimes(el, p, secs); el.querySelector('#next').onclick = () => { history.replaceState({ ...at, secs }, ''); go({ v: 'cycles', id: at.id, lv: at.lv, secs }); }; }
     };
@@ -342,22 +338,17 @@ const VIEWS = {
           const add = (...steps) => { draft.steps.push(...steps); keepDraft(); redraw(); };
           if (t === 'top') {
             /* Its own short hold comes first and is added together with it */
-            box.innerHTML = `<h3 class="sub">Select the length of the pause between the breathe in and top-off breath</h3>${chips(Engine.SIPS, null, 'data-pre', secText)}<div id="top-time"></div>`;
-            box.querySelectorAll('[data-pre]').forEach((c, _, all) => c.onclick = () => {
-              all.forEach(x => { x.classList.toggle('on', x === c); x.setAttribute('aria-pressed', x === c); });
-              const next = box.querySelector('#top-time');
-              next.innerHTML = `<h3 class="sub">Select the length of the top-off breath</h3>${chips(Engine.SIPS, null, 'data-top', secText)}`;
-              next.querySelectorAll('[data-top]').forEach(x => x.onclick = () => add({ type: 'hold', sec: +c.dataset.pre }, { type: 'top', sec: +x.dataset.top }));
-              next.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-            });
-          } else if (Engine.isHold(t)) {
-            let sec = 5;
-            box.innerHTML = `<h3 class="sub">Hold for how long?</h3>${wheelHtml()}<button class="btn primary wide" id="add-hold"></button>`;
-            bindWheel(box, sec, n => { sec = n; box.querySelector('#add-hold').textContent = `Add hold, ${secText(n)}`; });
-            box.querySelector('#add-hold').onclick = () => add({ type: t, sec });
+            const secs = { pre: .5, top: 1 };
+            box.innerHTML = `<h3 class="sub">Select the length of the pause between the breathe in and top-off breath</h3><div id="pre">${wheelHtml(Engine.SIPS)}</div>
+              <h3 class="sub">Select the length of the top-off breath</h3><div id="top">${wheelHtml(Engine.SIPS)}</div><button class="btn primary wide" id="add-step">Add top-off breath</button>`;
+            Object.keys(secs).forEach(k => bindWheel(box.querySelector('#' + k), secs[k], Engine.SIPS, n => { secs[k] = n; }));
+            box.querySelector('#add-step').onclick = () => add({ type: 'hold', sec: secs.pre }, { type: 'top', sec: secs.top });
           } else {
-            box.innerHTML = `<h3 class="sub">${LABEL[t]} for how many seconds?</h3>${chips(Engine.times(t), null, 'data-sec')}`;
-            box.querySelectorAll('[data-sec]').forEach(c => c.onclick = () => add({ type: t, sec: +c.dataset.sec }));
+            const times = Engine.isHold(t) ? null : Engine.times(t);
+            let sec = times ? 4 : 5;
+            box.innerHTML = `<h3 class="sub">${LABEL[t]} for how long?</h3>${wheelHtml(times)}<button class="btn primary wide" id="add-step"></button>`;
+            bindWheel(box, sec, times, n => { sec = n; box.querySelector('#add-step').textContent = `Add ${LABEL[t].toLowerCase()}, ${secText(n)}`; });
+            box.querySelector('#add-step').onclick = () => add({ type: t, sec });
           }
           box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         });
@@ -429,7 +420,7 @@ const VIEWS = {
     const lv = levelsOf(w), secs = [...(lv[editing ? at.edit : at.from] || lv[0])], title = editing ? `Edit level ${at.edit + 1}` : `Add level ${lv.length + 1}`;
     return {
       tab: 'library', crumbs: [LIB, [w.name, { v: 'item', id: w.id, lv: editing ? at.edit : at.from }], last(title)],
-      html: `<h2 class="page-title">${title}</h2><p class="muted">Set the time of each step.</p>${timesEditor(w, secs)}
+      html: `<h2 class="page-title">${title}</h2><p class="muted">Set the time of each step.</p>${timesEditor(w)}
         <div class="startbar"><button class="btn primary wide" id="save">${editing ? 'Save changes' : 'Save level'}</button></div>`,
       bind: el => {
         bindTimes(el, w, secs);

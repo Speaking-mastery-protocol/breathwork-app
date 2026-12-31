@@ -46,9 +46,6 @@ textarea { width: 100%; margin-top: .3rem; padding: .6rem .7rem; background: var
 .time-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; padding: .6rem 0; }
 .time-row + .time-row { border-top: 1px solid var(--olive); }
 .time-row small { display: block; }
-.stepper { display: flex; align-items: center; gap: .3rem; }
-.stepper .btn { width: 48px; min-height: 48px; padding: 0; font-size: 1.4rem; background: var(--bg); }
-.stepper output { width: 3.6rem; text-align: center; font: 600 1.15rem var(--font-ui); color: var(--accent); }
 
 button.item { width: 100%; color: var(--text); font: inherit; text-align: left; }
 .item strong { font-family: var(--font-title); font-size: 1.25rem; }
@@ -109,14 +106,14 @@ body.in-session .screen { visibility: hidden; }
 .wheel-col:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .wheel-n { height: 44px; line-height: 44px; text-align: center; scroll-snap-align: center; font-size: 1.25rem; color: var(--muted); }
 .wheel-n.on { color: var(--accent); font-size: 1.6rem; }
-.hold-time { min-width: 5.5rem; min-height: 48px; font: 600 1.15rem var(--font-ui); color: var(--accent); background: var(--bg); }
+.time-btn { min-width: 5.5rem; min-height: 48px; font: 600 1.15rem var(--font-ui); color: var(--accent); background: var(--bg); }
 
 /* Themes. On cards and buttons the text follows the secondary colour, elsewhere the primary colour. */
 .card, .btn, .item, .tile, .tile-card, .chip, .steplist, .modal-box, .tabbar, .pill, .tap-btn, .day.has { --text: var(--sink); --muted: var(--sink-muted); color: var(--text); }
-.btn.ghost, .chip.add, .stepper .btn, .hold-time, .wheel, input, textarea { --text: var(--ink); --muted: var(--ink-muted); color: var(--text); }
+.btn.ghost, .chip.add, .time-btn, .wheel, input, textarea { --text: var(--ink); --muted: var(--ink-muted); color: var(--text); }
 .btn.primary, .chip.on { color: var(--on); }
 .btn.danger { color: var(--danger); }
-.btn.active, .hold-time, .pill.ok { color: var(--accent); }
+.btn.active, .time-btn, .pill.ok { color: var(--accent); }
 .pill { color: var(--muted); }
 .pill.warn { color: var(--text); }
 /* Other themes get the same marble, with veins in the accent colour */
@@ -132,4 +129,6 @@ body.in-session .screen { visibility: hidden; }
 .own { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
 .own label { margin: 0; }
 .themed .start-btn { background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--accent) 16%, var(--surface)), var(--surface) 70%); }
-#time [data-pre], #time [data-top] { font-size: .95rem; } #time .chips:has([data-pre], [data-top]) { grid-template-columns: repeat(2, minmax(0, 170px)); }
+/* A wheel with only a few times */
+.wheel.short::before { top: 44px; }
+.wheel.short .wheel-col { height: 132px; padding: 44px 0; }
