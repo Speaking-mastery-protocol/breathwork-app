@@ -157,3 +157,4 @@ body.in-session .screen { visibility: hidden; }
 .between-add .btn { padding: .6rem .4rem; }
 .add-breath { border-color: var(--accent-2); }
 #between ~ .startbar { position: static; }
+#preview-between { margin-top: .9rem; }

@@ -58,6 +58,8 @@ async function keepAwake(on) {
 
 /* One breath cycle of the animation, to see what a breathwork looks like. It starts at once and is not saved. */
 const startPreview = p => startRun({ ...p, retention: 0, cycles: 1, rounds: 1, preview: true });
+/* The last breath cycle of round 1, then what was chosen to do between rounds */
+const startBetweenPreview = p => startRun({ ...p, retention: 0, cycles: 1, rounds: 2, preview: true, pause: true });
 function replayPreview() {
   const r = RUN;
   hush(r);
@@ -74,6 +76,8 @@ function endPreview() {
   $('#run-replay').classList.add('primary'); $('#run-replay').focus();
 }
 
+const LAST_CYCLE = 'Last breath cycle before the pause between round 1 and round 2';
+
 /* cfg: a breathwork {id, name, level, steps, retention, cycles, rounds, img} or a relaxation {kind:'relax', id, name, blob} */
 function startRun(cfg) {
   const relax = cfg.kind === 'relax', { preview } = cfg;
@@ -87,12 +91,12 @@ function startRun(cfg) {
     const a = RUN.audio; a.muted = true;
     a.play().then(() => { if (RUN && RUN.phase === 'countdown') { a.pause(); a.currentTime = 0; } a.muted = false; }).catch(() => { a.muted = false; });
   } else {
-    RUN.list = Engine.timeline(cfg);
-    RUN.total = Engine.totalSec(cfg);
+    RUN.list = cfg.pause ? Engine.betweenPreview(cfg) : Engine.timeline(cfg);
+    RUN.total = RUN.list.at(-1).start + RUN.list.at(-1).dur;
     try { RUN.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (_) {}
   }
   history.pushState({ v: 'run' }, '');
-  const first = preview ? 'Preview, 1 breath cycle' : relax ? '' : `First: ${LABEL[cfg.steps[0].type].toLowerCase()} for ${secText(cfg.steps[0].sec)}`;
+  const first = cfg.pause ? LAST_CYCLE : preview ? 'Preview, 1 breath cycle' : relax ? '' : `First: ${LABEL[cfg.steps[0].type].toLowerCase()} for ${secText(cfg.steps[0].sec)}`;
   $('#run').innerHTML = `
     <div class="run-head"><p class="run-name">${esc(cfg.name)}</p><p class="muted" id="run-where">${first}</p></div>
     <div class="lungs-box"><div class="halo" id="halo"></div>${relax ? '<img class="run-logo" src="assets/logo.webp" alt="">' : '<canvas id="lungs" width="720" height="722" role="img" aria-label="Lungs"></canvas>'}</div>
@@ -160,6 +164,7 @@ function frame(now) {
       r.cycles = (x.round - 1) * r.cfg.cycles + (x.retention || x.between ? r.cfg.cycles : x.cycle - 1);
       setText('#run-label', x.retention ? 'Breath retention' : LABEL[x.type]);
       if (x.between) setText('#run-where', `Between round ${x.round} and round ${x.round + 1}`);
+      else if (r.cfg.pause) setText('#run-where', LAST_CYCLE);
       else if (!r.preview) setText('#run-where', (r.cfg.rounds > 1 ? `Round ${x.round} of ${r.cfg.rounds}, ` : '') +
         (x.retention ? 'lungs empty' : `${r.cfg.rounds > 1 ? 'breath' : 'Breath'} ${x.cycle} of ${r.cfg.cycles}`));
       breathSound(r, x.type, Math.max(.1, x.dur - at));

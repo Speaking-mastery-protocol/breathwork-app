@@ -71,5 +71,9 @@ test('between rounds: breaths that a hold needs are added, and the lungs never j
     t.forEach(x => { for (let k = 0; k <= 20; k++) { const f = E.lungsAt(x, x.dur * k / 20).fill; assert.ok(f >= -1e-9 && f <= 1 + 1e-9); } });
     near(t.at(-1).start + t.at(-1).dur, E.totalSec(s));
     assert.equal(t.filter(x => x.between).length, s.between.length * (s.rounds - 1));
+    /* The preview: one breath cycle, then the break, without jumps and without anything of round 2 */
+    const v = E.betweenPreview(s);
+    assert.deepEqual(v.map(x => x.type), [...q.steps, ...s.between].map(x => x.type));
+    v.slice(1).forEach((x, i) => { const a = E.lungsAt(v[i], v[i].dur), b = E.lungsAt(x, 0); near(a.fill, b.fill); near(a.size, b.size); near(x.start, v[i].start + v[i].dur); });
   }
 });

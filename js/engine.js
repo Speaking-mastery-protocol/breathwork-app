@@ -104,6 +104,9 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
     return list;
   }
 
+  /* The last breath cycle of round 1 and what comes after it, up to the start of round 2. The breath retention is left out. */
+  const betweenPreview = p => timeline({ ...p, retention: 0, cycles: 1, rounds: 2 }).filter(x => x.round === 1);
+
   /* The lungs at `sec` seconds into a phase: fill 0..1 and size (1 = normal) */
   function lungsAt(x, sec) {
     const k = Math.min(1, Math.max(0, sec / x.dur));
@@ -124,6 +127,6 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
     return { fill, size };
   }
 
-  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, BREATH_SEC, MAX_BETWEEN, fullAfter, fullAtEnd, fitBetween, cyclesFor, cycleSec, totalSec, timeline, lungsAt };
+  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, BREATH_SEC, MAX_BETWEEN, fullAfter, fullAtEnd, fitBetween, cyclesFor, cycleSec, totalSec, timeline, betweenPreview, lungsAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

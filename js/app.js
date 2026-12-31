@@ -165,7 +165,8 @@ function go(to, replace) {
 window.addEventListener('popstate', e => {
   if (closeDialog) { closeDialog(null); if (RUN) { history.pushState({ v: 'run' }, ''); return; } }
   if (RUN) {
-    if (RUN.preview || RUN.phase === 'countdown') leaveRun();
+    if (RUN.preview) return leaveRun();   /* the screen below is still there, at the same place */
+    if (RUN.phase === 'countdown') leaveRun();
     else { history.pushState({ v: 'run' }, ''); return askStop(); }
   }
   render(e.state || { v: 'start' });
@@ -549,10 +550,12 @@ function bindBetween(el, p, b, changed) {
       ${b.mode === 'rest' ? `<h3 class="sub">How long is the break?</h3>${wheelHtml(REST_WHEEL)}` : ''}
       ${b.mode === 'hold' ? `<button class="btn wide add-breath" data-add="first"${room ? '' : ' disabled'}>+ Add 1 breath</button>
         <ol class="between-list">${all.map((s, i) => `<li class="card${s.auto ? ' auto' : ''}"><div class="between-row"><span>${s.type === 'hold' ? 'Hold' : LABEL[s.type]}${s.auto ? '<small class="muted">Added so the next round can start</small>' : ''}</span>
-          ${s.auto ? `<strong>${shortSec(s.sec)}</strong>` : `<button class="btn time-btn" data-time="${i}" aria-label="Change the time of step ${i + 1}, ${betweenName(s).toLowerCase()}">${shortSec(s.sec)}</button>`}
+          <button class="btn time-btn" data-time="${i}" aria-label="Change the time of step ${i + 1}, ${betweenName(s).toLowerCase()}">${shortSec(s.sec)}</button>
           ${!s.auto && !(s.type === 'hold' && holds === 1) && Engine.fitBetween(p, without(i)).filter(x => !x.auto).length < b.list.length ? `<button class="btn ghost" data-del="${i}" aria-label="Remove step ${i + 1}, ${betweenName(s).toLowerCase()}">✕</button>` : ''}</div>
           ${s.type === 'hold' ? holdRow(s, i) : ''}</li>`).join('')}</ol>
-        <div class="between-add"><button class="btn add-breath" data-add="breath"${room ? '' : ' disabled'}>+ Add 1 breath</button>${last.type === 'hold' ? '' : `<button class="btn" data-add="hold"${room ? '' : ' disabled'}>+ Add hold</button>`}${last.type === 'rest' ? '' : `<button class="btn" data-add="rest"${room ? '' : ' disabled'}>+ Breathe normally</button>`}</div>` : ''}`;
+        <div class="between-add"><button class="btn add-breath" data-add="breath"${room ? '' : ' disabled'}>+ Add 1 breath</button>${last.type === 'hold' ? '' : `<button class="btn" data-add="hold"${room ? '' : ' disabled'}>+ Add hold</button>`}${last.type === 'rest' ? '' : `<button class="btn" data-add="rest"${room ? '' : ' disabled'}>+ Breathe normally</button>`}</div>` : ''}
+      ${b.mode ? '<button class="btn wide" id="preview-between">Preview the pause</button>' : ''}`;
+    if (b.mode) el.querySelector('#preview-between').onclick = () => startBetweenPreview({ ...p, between: betweenSteps(p, b) });
     const on = (attr, f) => el.querySelectorAll(`[data-${attr}]`).forEach(x => x.onclick = () => f(x.dataset[attr], x));
     const update = () => { changed(); draw(); };
     on('mode', k => { b.mode = b.mode === k ? '' : k; if (b.mode === 'hold') setList(b.list); update(); });
@@ -563,8 +566,9 @@ function bindBetween(el, p, b, changed) {
       update();
     });
     on('time', async i => {
-      const s = b.list[i], kind = { hold: null, rest: REST_WHEEL }[s.type], n = await askTime(betweenName(s), s.sec, kind === undefined ? Engine.times(s.type) : kind);
-      if (n && el.isConnected) { b.list = b.list.map(x => x === s ? { ...s, sec: n } : x); update(); }
+      const all = Engine.fitBetween(p, b.list), s = all[i], kind = { hold: null, rest: REST_WHEEL }[s.type], n = await askTime(betweenName(s), s.sec, kind === undefined ? Engine.times(s.type) : kind);
+      /* The automatic last breath becomes a normal step once its time is chosen */
+      if (n && el.isConnected) { setList(all.filter(x => x === s || !x.auto).map(x => x === s ? { type: s.type, sec: n, ...(s.type === 'hold' ? { full: s.full } : {}) } : x)); update(); }
     });
     on('del', i => { setList(without(+i)); update(); });
     /* Changing between full and empty also takes away the breath that led to the hold, if there is one */
