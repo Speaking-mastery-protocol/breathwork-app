@@ -41,10 +41,14 @@ test('choices for the next step follow the document', () => {
   assert.equal(n(['in', 4]), 'hold,top,out');
   assert.equal(n(['in', 4], ['top', 1]), 'hold,out');
   assert.equal(n(['in', 4], ['hold', 1]), 'top,out');
+  assert.equal(n(['in', 4], ['hold', .5]), 'top,out');
+  assert.equal(n(['in', 4], ['hold', 5]), 'out', 'a top-off needs a hold of 1 second or less');
   assert.equal(n(['in', 4], ['top', 1], ['hold', 1]), 'out');
   assert.equal(n(['out', 4]), 'hold,in');
   assert.equal(n(['out', 2], ['hold', 3]), 'in,out');
   assert.deepEqual(E.times('top'), [.5, 1]);
+  const s = S(['in', 4], ['hold', 1], ['top', 1], ['hold', 9], ['out', 4]);
+  assert.deepEqual([1, 2, 3].map(i => E.timesAt(s, i)), [[.5, 1], [.5, 1], null]);
   assert.equal(E.times('out').length, 10);
   assert.deepEqual([[0, 0], [0, 45], [1, 30], [3, 0], [3, 20]].map(a => E.holdSec(...a)), [1, 45, 90, 180, 180]);
 });

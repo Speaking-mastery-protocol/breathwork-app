@@ -13,7 +13,8 @@ const BUILT_IN = [
 
 const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
 const write = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } };
-/* works: made by you. levels: {workId: [[seconds of each step, then retention if it has one]]}, from level 2 up. sessions: history. */
+/* works: made by you, without breath cycles and rounds: those are chosen at the start of a session (older ones may have them).
+   levels: {workId: [[seconds of each step, then retention if it has one]]}, from level 2 up. sessions: history. */
 const DB = Object.assign({ works: [], levels: {}, sessions: [] }, read(KEY, {}));
 const save = () => { if (!write(KEY, DB)) toast('This could not be saved. The storage on this device may be full or turned off.'); Sync.soon(); };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -33,11 +34,12 @@ function importData(text) {
   const d = JSON.parse(text);
   const okSec = n => typeof n === 'number' && n >= 0.5 && n <= 600;
   const okWork = w => w && typeof w.name === 'string' && Array.isArray(w.steps) && w.steps.length &&
-    w.steps.every(s => ['in', 'top', 'hold', 'out'].includes(s.type) && okSec(s.sec)) && w.cycles >= 1 && w.rounds >= 1 && w.cycles <= 500 && w.rounds <= 50;
+    w.steps.every(s => ['in', 'top', 'hold', 'out'].includes(s.type) && okSec(s.sec));
+  const okCount = w => w.cycles >= 1 && w.rounds >= 1 && w.cycles <= 500 && w.rounds <= 50;
   if (!d || d.app !== 'breathwork' || !Array.isArray(d.works) || !Array.isArray(d.sessions)) throw new Error('format');
   let n = 0;
-  d.works.filter(okWork).forEach(w => { if (!getWork(w.id)) { DB.works.push(w); n++; } });
-  d.sessions.filter(s => s && s.at && (s.kind === 'relax' || okWork(s))).forEach(s => { if (!DB.sessions.some(x => x.id === s.id)) { DB.sessions.push(s); n++; } });
+  d.works.filter(w => okWork(w) && (w.cycles === undefined || okCount(w))).forEach(w => { if (!getWork(w.id)) { DB.works.push(w); n++; } });
+  d.sessions.filter(s => s && s.at && (s.kind === 'relax' || okWork(s) && okCount(s))).forEach(s => { if (!DB.sessions.some(x => x.id === s.id)) { DB.sessions.push(s); n++; } });
   Object.entries(d.levels || {}).forEach(([id, list]) => {
     const w = getWork(id);
     if (!w || !Array.isArray(list)) return;

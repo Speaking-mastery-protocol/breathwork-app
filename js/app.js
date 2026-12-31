@@ -2,6 +2,7 @@
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const LABEL = { in: 'Breathe in', top: 'Top-off breath', hold: 'Hold', out: 'Breathe out' };
+const stepName = (steps, i) => Engine.isPreTop(steps, i) ? 'Hold before the top-off' : LABEL[steps[i].type];
 const mmss = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, p = n => String(n).padStart(2, '0'); return (h ? h + ':' + p(m) : m) + ':' + p(s % 60); };
 const minSec = n => `${Math.floor(n / 60)} min${n % 60 ? ` ${n % 60} s` : ''}`;
 const secText = n => n > 60 ? minSec(n) : `${n} second${n > 1 ? 's' : ''}`;
@@ -45,7 +46,7 @@ function previewSvg(p) {
   }));
   if (p.retention) cols.push({ img: 'empty', label: 'Breath retention', time: secText(p.retention) });
   const per = cols.length <= 5 ? cols.length : cols.length <= 8 ? Math.ceil(cols.length / 2) : cols.length <= 10 ? 5 : 4;
-  const CW = 236, RH = 318, W = Math.max(per * CW + 20, 720), rows = Math.ceil(cols.length / per), H = 104 + rows * RH + 74;
+  const CW = 236, RH = 318, W = Math.max(per * CW + 20, 720), rows = Math.ceil(cols.length / per), H = 104 + rows * RH + (p.cycles ? 74 : 4);
   const pill = (x, y, w, h, fill) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h / 2}" fill="${fill}" stroke="url(#gold)" stroke-width="5"/>`;
   const name = 'Breathwork – ' + p.name, size = Math.min(48, (W - 130) / (name.length * .47)), tw = Math.min(W - 10, name.length * size * .47 + 110);
   let out = '';
@@ -58,11 +59,11 @@ function previewSvg(p) {
       lines.map((l, n) => `<text x="${cx}" y="${y + (two ? 202 + n * 29 : 219)}" class="pl" font-size="${two ? 29 : 33}">${l}</text>`).join('') +
       pill(cx - 84, y + 244, 168, 46, '#F3E4BF') + `<text x="${cx}" y="${y + 275}" class="pt">${c.time}</text>`;
   });
-  const total = `${plural(p.cycles, 'breath')}, ${plural(p.rounds, 'round')}`;
+  const total = p.cycles ? `${plural(p.cycles, 'breath')}, ${plural(p.rounds, 'round')}` : '';
   return `<svg class="preview" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)}: ${esc(cols.map(c => c.label + ' ' + c.time).join(', '))}">
     <defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F0CF7A"/><stop offset=".5" stop-color="#C8973A"/><stop offset="1" stop-color="#E3B95C"/></linearGradient></defs>
     ${pill((W - tw) / 2, 5, tw, 76, '#1d250c')}<text x="${W / 2}" y="${43 + size * .32}" class="ph" font-size="${size}">${esc(name)}</text>
-    ${out}${pill(W * .16, H - 66, W * .68, 60, '#1d250c')}<text x="${W / 2}" y="${H - 25}" class="pb">${total}</text></svg>`;
+    ${out}${total && pill(W * .16, H - 66, W * .68, 60, '#1d250c') + `<text x="${W / 2}" y="${H - 25}" class="pb">${total}</text>`}</svg>`;
 }
 /* The original image shows the original times, so changed times get a drawn preview */
 const previewOf = p => {
@@ -70,7 +71,7 @@ const previewOf = p => {
   return o && String(secsOf(o)) === String(secsOf(p)) ? `<img class="preview" src="${esc(o.img)}" alt="${esc(p.name)}: ${esc(stepLine(p))}">` : previewSvg(p);
 };
 const stepLine = p => p.steps.map(s => `${LABEL[s.type]} ${shortSec(s.sec)}`).join(', ') + (p.retention ? `, then breath retention ${shortSec(p.retention)}` : '');
-const stepList = p => `<ol class="steplist">${p.steps.map(s => `<li><span>${LABEL[s.type]}</span><strong>${secText(s.sec)}</strong></li>`).join('')}
+const stepList = p => `<ol class="steplist">${p.steps.map((s, i) => `<li><span>${stepName(p.steps, i)}</span><strong>${secText(s.sec)}</strong></li>`).join('')}
   ${p.retention ? `<li><span>Breath retention, after the last breath of a round</span><strong>${secText(p.retention)}</strong></li>` : ''}</ol>`;
 
 const chips = (list, on, attr, text = x => x) => `<div class="chips">${list.map(n => `<button class="chip${n === on ? ' on' : ''}" ${attr}="${n}" aria-pressed="${n === on}">${text(n)}</button>`).join('')}</div>`;
@@ -124,16 +125,17 @@ const askHold = (title, value) => dialog(`<h2>${esc(title)}</h2>${wheelHtml()}
 
 /* ---------- Editing the time of each step (levels, and changes for one session) ---------- */
 function timesEditor(w, secs) {
-  const rows = [...w.steps.map(s => [LABEL[s.type], s.type]), ...(w.retention ? [['Breath retention', 'retention']] : [])];
+  const rows = [...w.steps.map((s, i) => [stepName(w.steps, i), s.type]), ...(w.retention ? [['Breath retention', 'retention']] : [])];
   return `<div class="card times">${rows.map(([l, t], i) => `<div class="time-row"><span><small class="muted">${t === 'retention' ? 'After the last breath' : 'Step ' + (i + 1)}</small>${l}</span>
-    ${Engine.isHold(t) ? `<button class="btn hold-time" id="sec-${i}" data-hold="${i}" aria-label="Change the time of ${esc(l.toLowerCase())}, step ${i + 1}"></button>` : `<div class="stepper"><button class="btn" data-less="${i}" aria-label="Less time for step ${i + 1}">−</button><output id="sec-${i}"></output><button class="btn" data-more="${i}" aria-label="More time for step ${i + 1}">+</button></div>`}</div>`).join('')}</div>`;
+    ${!Engine.timesAt(w.steps, i) ? `<button class="btn hold-time" id="sec-${i}" data-hold="${i}" aria-label="Change the time of ${esc(l.toLowerCase())}, step ${i + 1}"></button>` : `<div class="stepper"><button class="btn" data-less="${i}" aria-label="Less time for step ${i + 1}">−</button><output id="sec-${i}"></output><button class="btn" data-more="${i}" aria-label="More time for step ${i + 1}">+</button></div>`}</div>`).join('')}</div>`;
 }
 function bindTimes(el, w, secs) {
   const types = secs.map((_, i) => w.steps[i] ? w.steps[i].type : 'retention');
+  const options = i => Engine.timesAt(w.steps, i);   /* none: the wheel */
   const show = i => {
     el.querySelector('#sec-' + i).textContent = shortSec(secs[i]);
-    if (Engine.isHold(types[i])) return;
-    const o = Engine.times(types[i]);
+    const o = options(i);
+    if (!o) return;
     el.querySelector(`[data-less="${i}"]`).disabled = secs[i] <= o[0];
     el.querySelector(`[data-more="${i}"]`).disabled = secs[i] >= o.at(-1);
   };
@@ -141,8 +143,8 @@ function bindTimes(el, w, secs) {
     show(i);
     const hold = el.querySelector(`[data-hold="${i}"]`);
     if (hold) { hold.onclick = async () => { const n = await askHold(types[i] === 'retention' ? 'Breath retention time' : 'Hold time', secs[i]); if (n) { secs[i] = n; show(i); } }; return; }
-    el.querySelector(`[data-less="${i}"]`).onclick = () => { secs[i] = Engine.times(types[i]).filter(n => n < secs[i]).at(-1); show(i); };
-    el.querySelector(`[data-more="${i}"]`).onclick = () => { secs[i] = Engine.times(types[i]).find(n => n > secs[i]); show(i); };
+    el.querySelector(`[data-less="${i}"]`).onclick = () => { secs[i] = options(i).filter(n => n < secs[i]).at(-1); show(i); };
+    el.querySelector(`[data-more="${i}"]`).onclick = () => { secs[i] = options(i).find(n => n > secs[i]); show(i); };
   });
 }
 
@@ -176,7 +178,7 @@ async function render(at) {
 const redraw = () => render(history.state || { v: 'start' });
 const roundButton = (label, attrs) => `<div class="start"><button class="tap-btn start-btn" ${attrs}><b>${label}</b></button></div>`;
 
-const NEW_DRAFT = () => ({ name: '', steps: [], cycles: 0, rounds: 0 });
+const NEW_DRAFT = () => ({ name: '', steps: [] });
 let draft = Object.assign(NEW_DRAFT(), read(DRAFT, {}));
 const keepDraft = () => write(DRAFT, draft);
 
@@ -186,7 +188,7 @@ function chosen(at) {
   if (!w) return null;
   const lv = at.lv || 0, secs = at.secs || levelsOf(w)[lv];
   if (!secs) return null;
-  return { ...withSecs(w, secs), level: lv, cycles: at.cycles || w.cycles, rounds: at.rounds || w.rounds };
+  return { ...withSecs(w, secs), level: lv, cycles: at.cycles || w.cycles, rounds: at.rounds || w.rounds || 1 };
 }
 const START = ['Start', { v: 'start' }], PICK = ['Choose', { v: 'pick' }], BREATH = ['Breathwork', { v: 'breath' }], LIB = ['Library', { v: 'library' }];
 const last = l => [l];
@@ -240,7 +242,7 @@ const VIEWS = {
   cycles: at => {
     const p = chosen(at);
     if (!p) return null;
-    const list = [...new Set([p.cycles, ...CYCLES])].sort((a, b) => a - b);
+    const list = [...new Set([p.cycles, ...CYCLES])].filter(Boolean).sort((a, b) => a - b);
     return {
       tab: 'start', crumbs: [START, PICK, BREATH, [p.name, { v: 'work', id: at.id, lv: at.lv }], last('Breath cycles')],
       html: `<h2 class="page-title">How many breath cycles?</h2><p class="muted">One cycle takes ${secText(Engine.cycleSec(p))}.</p>${chips(list, p.cycles, 'data-n')}`,
@@ -250,7 +252,7 @@ const VIEWS = {
 
   rounds: at => {
     const p = chosen(at);
-    if (!p) return null;
+    if (!p || !p.cycles) return null;
     return {
       tab: 'start', crumbs: [START, PICK, BREATH, [p.name, { v: 'work', id: at.id, lv: at.lv }], ['Breath cycles', { ...at, v: 'cycles' }], last('Rounds')],
       html: `<h2 class="page-title">How many rounds?</h2>${chips(ROUNDS, p.rounds, 'data-n')}
@@ -322,11 +324,11 @@ const VIEWS = {
     if (!draft.name) return null;
     const n = draft.steps.length, types = Engine.nextTypes(draft.steps), ok = Engine.canFinish(draft.steps);
     const lungs = Engine.lungsAfter(draft.steps);
-    const sub = { in: 'Fill the lungs', top: 'One more sip of air', hold: lungs === 'empty' ? 'Lungs empty' : 'Lungs full', out: 'Empty the lungs' };
+    const sub = { in: 'Fill the lungs', top: Engine.readyToTop(draft.steps) ? 'One more sip of air' : 'A short hold, then one more sip of air', hold: lungs === 'empty' ? 'Lungs empty' : 'Lungs full', out: 'Empty the lungs' };
     const pic = { in: 'in', top: 'top', out: 'out', hold: lungs === 'empty' ? 'empty' : 'full' };
     return {
       tab: 'create', crumbs: [['Create', { v: 'create' }], [draft.name, { v: 'name' }], last('Steps')],
-      html: `${n ? `<ol class="steplist">${draft.steps.map((s, i) => `<li><span>${LABEL[s.type]}</span><strong>${secText(s.sec)}</strong>${i === n - 1 ? '<button class="btn small" id="undo">Remove</button>' : ''}</li>`).join('')}</ol>` : ''}
+      html: `${n ? `<ol class="steplist">${draft.steps.map((s, i) => `<li><span>${stepName(draft.steps, i)}</span><strong>${secText(s.sec)}</strong>${i === n - 1 ? '<button class="btn small" id="undo">Remove</button>' : ''}</li>`).join('')}</ol>` : ''}
         <h2 class="page-title">${types.length ? `Step ${n + 1}: ${n ? 'what comes next?' : 'how does it begin?'}` : 'That is the most steps a cycle can have'}</h2>
         <div class="gallery types-row">${types.map(t => `<button class="tile-card type" data-type="${t}" aria-pressed="false"><img src="assets/step-${pic[t]}.webp" alt=""><strong>${LABEL[t]}</strong><small>${sub[t]}</small></button>`).join('')}</div>
         <div id="time"></div>
@@ -335,37 +337,45 @@ const VIEWS = {
         el.querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
           el.querySelectorAll('[data-type]').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
           const t = b.dataset.type, box = el.querySelector('#time');
-          const add = sec => { draft.steps.push({ type: t, sec }); keepDraft(); redraw(); };
-          if (Engine.isHold(t)) {
+          const add = (...steps) => { draft.steps.push(...steps); keepDraft(); redraw(); };
+          if (t === 'top' && !Engine.readyToTop(draft.steps)) {
+            /* The short hold is added together with the top-off */
+            const pick = {}, btn = '#add-top';
+            box.innerHTML = `<h3 class="sub">Hold before the top-off</h3>${chips(Engine.SIPS, null, 'data-pre', n => n + ' s')}<h3 class="sub">Top-off breath</h3>${chips(Engine.SIPS, null, 'data-top', n => n + ' s')}
+              <button class="btn primary wide" id="add-top" disabled>Add hold and top-off breath</button>`;
+            ['pre', 'top'].forEach(k => box.querySelectorAll(`[data-${k}]`).forEach((c, _, all) => c.onclick = () => {
+              pick[k] = +c.dataset[k];
+              all.forEach(x => { x.classList.toggle('on', x === c); x.setAttribute('aria-pressed', x === c); });
+              box.querySelector(btn).disabled = !(pick.pre && pick.top);
+            }));
+            box.querySelector(btn).onclick = () => add({ type: 'hold', sec: pick.pre }, { type: 'top', sec: pick.top });
+          } else if (Engine.isHold(t)) {
             let sec = 5;
             box.innerHTML = `<h3 class="sub">Hold for how long?</h3>${wheelHtml()}<button class="btn primary wide" id="add-hold"></button>`;
             bindWheel(box, sec, n => { sec = n; box.querySelector('#add-hold').textContent = `Add hold, ${secText(n)}`; });
-            box.querySelector('#add-hold').onclick = () => add(sec);
+            box.querySelector('#add-hold').onclick = () => add({ type: t, sec });
           } else {
             box.innerHTML = `<h3 class="sub">${LABEL[t]} for how many seconds?</h3>${chips(Engine.times(t), null, 'data-sec')}`;
-            box.querySelectorAll('[data-sec]').forEach(c => c.onclick = () => add(+c.dataset.sec));
+            box.querySelectorAll('[data-sec]').forEach(c => c.onclick = () => add({ type: t, sec: +c.dataset.sec }));
           }
           box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
         });
         if (!n) return;
-        el.querySelector('#undo').onclick = () => { draft.steps.pop(); keepDraft(); redraw(); };
-        el.querySelector('#finish').onclick = () => go({ v: 'newcycles' });
+        el.querySelector('#undo').onclick = () => { const top = Engine.isPreTop(draft.steps, n - 2); draft.steps.splice(top ? -2 : -1); keepDraft(); redraw(); };
+        el.querySelector('#finish').onclick = () => go({ v: 'review' });
       }
     };
   },
 
-  newcycles: () => newCount('Breath cycles', 'How many breath cycles in a round?', CYCLES, 'cycles', 'newrounds'),
-  newrounds: () => newCount('Rounds', 'How many rounds?', ROUNDS, 'rounds', 'review'),
-
   review: () => {
-    if (!Engine.canFinish(draft.steps) || !draft.cycles || !draft.rounds) return null;
-    const p = { ...draft, retention: 0 };
+    if (!Engine.canFinish(draft.steps)) return null;
+    const p = { name: draft.name, steps: draft.steps, retention: 0 };
     return {
       tab: 'create', crumbs: [['Create', { v: 'create' }], [draft.name, { v: 'name' }], ['Steps', { v: 'step' }], last('Save')],
-      html: `<h2 class="page-title">Ready to save?</h2>${previewSvg(p)}<p class="muted center">Total time ${mmss(Engine.totalSec(p))}</p>
+      html: `<h2 class="page-title">Ready to save?</h2>${previewSvg(p)}<p class="muted center">One breath cycle takes ${secText(Engine.cycleSec(p))}. You choose the breath cycles and rounds when you start a session.</p>
         <div class="startbar"><button class="btn primary big wide" id="save">Save breathwork</button></div>`,
       bind: el => el.querySelector('#save').onclick = () => {
-        const w = { id: newId(), name: draft.name, steps: draft.steps, cycles: draft.cycles, rounds: draft.rounds, retention: 0, createdAt: Date.now() };
+        const w = { id: newId(), name: draft.name, steps: draft.steps, retention: 0, createdAt: Date.now() };
         DB.works.unshift(w); save(); draft = NEW_DRAFT(); keepDraft();
         toast('Saved to your library.'); go({ v: 'item', id: w.id }, true);
       }
@@ -374,15 +384,15 @@ const VIEWS = {
 
   /* ===== Library ===== */
   library: async at => {
-    const relax = at.kind === 'relax';
-    const sw = `<div class="switch"><button class="btn${relax ? '' : ' active'}" data-kind="breath">Breathwork</button><button class="btn${relax ? ' active' : ''}" data-kind="relax">Relaxation</button></div>`;
-    const g = relax ? await relaxGallery('library', null, '') : { html: `<div class="gallery works">${allWorks().map(w => workTile(w, { v: 'item', id: w.id })).join('')}</div>` };
+    const kind = ['relax', 'theme'].includes(at.kind) ? at.kind : 'breath', relax = kind === 'relax';
+    const sw = `<div class="switch">${[['breath', 'Breathwork'], ['relax', 'Relaxation'], ['theme', 'Theme']].map(([k, l]) => `<button class="btn${k === kind ? ' active' : ''}" data-kind="${k}" aria-pressed="${k === kind}">${l}</button>`).join('')}</div>`;
+    const g = kind === 'theme' ? themePage() : relax ? await relaxGallery('library', null, '') : { html: `<div class="gallery works">${allWorks().map(w => workTile(w, { v: 'item', id: w.id })).join('')}</div>` };
     return {
-      tab: 'library', html: `<h2 class="page-title">Library</h2>${sw}${g.html}${SYNC_URL ? '' : '<button class="btn ghost wide" id="move">Copy my data to another device</button>'}`,
+      tab: 'library', html: `<h2 class="page-title">Library</h2>${sw}${g.html}${SYNC_URL || kind === 'theme' ? '' : '<button class="btn ghost wide" id="move">Copy my data to another device</button>'}`,
       bind: el => {
         if (g.bind) g.bind(el);
         el.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => go({ v: 'library', kind: b.dataset.kind }, true));
-        if (!SYNC_URL) el.querySelector('#move').onclick = moveData;
+        if (el.querySelector('#move')) el.querySelector('#move').onclick = moveData;
       }
     };
   },
@@ -486,12 +496,23 @@ const timeOf = s => new Date(s.at).toLocaleTimeString([], { hour: 'numeric', min
 const dayLabel = k => keyDate(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const activityCrumb = k => { const d = keyDate(k); return ['Activity', { v: 'activity', month: [d.getFullYear(), d.getMonth()] }]; };
 
-function newCount(crumb, title, list, field, next) {
-  if (!Engine.canFinish(draft.steps)) return null;
+/* ---------- Colours ---------- */
+function themePage() {
+  const now = Theme.get(), preset = Theme.PRESETS.some(p => Theme.same(p.slice(1), now));
   return {
-    tab: 'create', crumbs: [['Create', { v: 'create' }], [draft.name, { v: 'name' }], ['Steps', { v: 'step' }], last(crumb)],
-    html: `<h2 class="page-title">${title}</h2>${chips(list, draft[field], 'data-n')}`,
-    bind: el => el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => { draft[field] = +b.dataset.n; keepDraft(); go({ v: next }); })
+    html: `<div class="gallery themes">${Theme.PRESETS.map((p, i) => { const on = Theme.same(p.slice(1), now); return `<button class="tile-card${on ? ' on' : ''}" data-theme="${i}" aria-pressed="${on}">
+        <span class="swatches">${p.slice(1).map(c => `<i style="background:${c}"></i>`).join('')}</span><strong>${p[0]}</strong></button>`; }).join('')}</div>
+      <div class="card"><h3 class="sub" style="margin-top:0">Use my own colors${preset ? '' : ' (in use)'}</h3><div class="own">${['Primary', 'Secondary', 'Accent'].map((l, i) => `<label>${l}<input type="color" data-own="${i}" value="${now[i]}"></label>`).join('')}</div>
+        <p class="error" id="own-note"></p></div>`,
+    bind: el => {
+      const note = () => { el.querySelector('#own-note').textContent = Theme.hardToRead() ? 'The accent is hard to read on these colors.' : ''; };
+      el.querySelectorAll('[data-theme]').forEach(b => b.onclick = () => { Theme.set(Theme.PRESETS[b.dataset.theme].slice(1)); const y = scrollY; redraw().then(() => scrollTo(0, y)); });
+      el.querySelectorAll('[data-own]').forEach(c => {
+        c.oninput = () => { const t = Theme.get(); t[c.dataset.own] = c.value; Theme.set(t); note(); };
+        c.onchange = () => { const y = scrollY; redraw().then(() => scrollTo(0, y)); };
+      });
+      note();
+    }
   };
 }
 

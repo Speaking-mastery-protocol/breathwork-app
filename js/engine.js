@@ -4,6 +4,7 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
   const EXPAND = 1.3;        /* a top-off breath makes the lungs 30% larger */
   const SHRINK_SEC = 1;      /* breathing out brings them back to normal size within 1 second */
   const MAX_STEPS = 12;
+  const SIPS = [0.5, 1];     /* seconds for a top-off breath, and for the short hold that comes before it */
 
   /* What the lungs hold after these steps: empty, full, or topped (full plus a top-off) */
   function lungsAfter(steps) {
@@ -11,19 +12,26 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
       steps[0] && steps[0].type === 'out' ? 'full' : 'empty');
   }
 
+  /* The short hold is already there */
+  const readyToTop = steps => { const [a, b] = steps.slice(-2); return !!b && a.type === 'in' && b.type === 'hold' && b.sec <= 1; };
+  const isPreTop = (steps, i) => !!steps[i + 1] && steps[i].type === 'hold' && steps[i + 1].type === 'top';
+
   /* Which steps may come next when building a breathwork */
   function nextTypes(steps) {
     if (!steps.length) return ['in', 'out'];
     if (steps.length >= MAX_STEPS) return [];
     const last = steps[steps.length - 1].type, lungs = lungsAfter(steps);
-    if (last === 'in') return ['hold', 'top', 'out'];
+    /* A top-off needs a short hold after a breath in. Choosing it right after the breath in adds that hold too. */
+    if (last === 'in') return steps.length <= MAX_STEPS - 2 ? ['hold', 'top', 'out'] : ['hold', 'out'];
     if (last === 'top') return ['hold', 'out'];
     if (last === 'out') return ['hold', 'in'];
-    return lungs === 'topped' ? ['out'] : lungs === 'full' ? ['top', 'out'] : ['in', 'out'];
+    return lungs === 'topped' ? ['out'] : lungs === 'full' ? (readyToTop(steps) ? ['top', 'out'] : ['out']) : ['in', 'out'];
   }
   const canFinish = steps => steps.some(s => s.type === 'in') && steps.some(s => s.type === 'out');
   const TEN = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-  const times = type => type === 'top' ? [0.5, 1] : TEN;
+  const times = type => type === 'top' ? SIPS : TEN;
+  /* The times step i of a breathwork may have, or null when it is set on the wheel */
+  const timesAt = (steps, i) => !steps[i] ? null : isPreTop(steps, i) ? SIPS : steps[i].type === 'hold' ? null : times(steps[i].type);
   /* Holds are set on a minutes and seconds wheel, from 1 second to 3 minutes */
   const HOLD_MAX = 180;
   const isHold = type => type === 'hold' || type === 'retention';
@@ -86,6 +94,6 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
     return { fill, size };
   }
 
-  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, canFinish, times, HOLD_MAX, isHold, holdSec, cycleSec, totalSec, timeline, lungsAt };
+  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, readyToTop, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, cycleSec, totalSec, timeline, lungsAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);

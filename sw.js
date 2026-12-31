@@ -5,8 +5,8 @@
 const CACHE = 'smp-breathwork';
 const FILES = ['./', 'manifest.webmanifest',
   'css/fonts.css', 'css/styles.css', 'css/mobile.css', 'css/app.css',
-  'js/engine.js', 'js/store.js', 'js/config.js', 'js/sync.js', 'js/run.js', 'js/app.js',
-  'assets/logo.webp', 'assets/background.jpg', 'assets/lungs-empty.webp', 'assets/lungs-full.webp',
+  'js/theme.js', 'js/engine.js', 'js/store.js', 'js/config.js', 'js/sync.js', 'js/run.js', 'js/app.js',
+  'assets/logo.webp', 'assets/background.jpg', 'assets/veins.webp', 'assets/lungs-empty.webp', 'assets/lungs-full.webp',
   'assets/step-in.webp', 'assets/step-top.webp', 'assets/step-full.webp', 'assets/step-out.webp', 'assets/step-empty.webp',
   'assets/relaxation.webp', 'assets/energy.webp', 'assets/five.webp',
   'assets/icon-192.png', 'assets/icon-512.png', 'assets/icon-maskable-512.png', 'assets/apple-touch-icon.png',

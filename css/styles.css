@@ -9,8 +9,13 @@
   --ivory: #F5F3EA;       /* Light background */
   --stone: #4A4F43;       /* Neutral text (light themes) */
   --sand: #D9D6C8;
-  --text: #F5F3EA;
-  --muted: #D9D6C8;
+  /* Text on the background (ink), on cards and buttons (sink), and on the accent (on). js/theme.js changes these. */
+  --ink: #F5F3EA; --ink-muted: #D9D6C8;
+  --sink: #F5F3EA; --sink-muted: #D9D6C8;
+  --on: #1B2413;
+  --danger: #E9B3A6; --danger-line: #8A3B2E; --warn-bg: #5A4A2A;
+  --text: var(--ink);
+  --muted: var(--ink-muted);
 
   /* Fonts: Glacial Indifference is a stand-in until the files are supplied */
   --font-title: 'Cormorant Garamond', Georgia, serif;
@@ -38,7 +43,7 @@ em { font-style: normal; color: var(--muted); }
 
 .hidden { display: none !important; }
 .muted { color: var(--muted); }
-.error { color: #E9A89A; font-size: .9rem; }
+.error { color: var(--danger); font-size: .9rem; }
 .center { text-align: center; }
 .grow { flex: 1; }
 .wide { width: 100%; }
@@ -62,9 +67,9 @@ main { padding-bottom: 2rem; }
 }
 .btn.small { padding: .35rem .7rem; font-size: .8rem; }
 .btn.big { font-size: 1.2rem; padding: 1.1rem 2.4rem; }
-.btn.primary { background: var(--accent); color: #1B2413; border-color: var(--accent); font-weight: 600; }
+.btn.primary { background: var(--accent); color: var(--on); border-color: var(--accent); font-weight: 600; }
 .btn.ghost { background: transparent; }
-.btn.danger { border-color: #8A3B2E; color: #E9B3A6; }
+.btn.danger { border-color: var(--danger-line); color: var(--danger); }
 .btn.active { border-color: var(--accent); color: var(--accent); }
 .btn:disabled { opacity: .5; cursor: default; }
 
@@ -101,8 +106,8 @@ input[type=color] { height: 42px; padding: 2px; }
   border: 1px solid var(--olive); padding: .1rem .5rem; border-radius: 999px; margin-left: .5rem;
 }
 .status { font-size: .72rem; padding: .2rem .6rem; border-radius: 999px; background: var(--olive); }
-.status.done { background: var(--accent); color: #1B2413; }
-.status.warn { background: #5A4A2A; }
+.status.done { background: var(--accent); color: var(--on); }
+.status.warn { background: var(--warn-bg); }
 .stats { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; font-size: .9rem; }
 
 /* Bottom tab bar */
@@ -187,7 +192,7 @@ input[type=color] { height: 42px; padding: 2px; }
 /* Toast */
 .toast {
   position: fixed; bottom: 5.5rem; left: 50%; transform: translateX(-50%);
-  background: var(--accent); color: #1B2413; padding: .6rem 1rem; border-radius: 8px;
+  background: var(--accent); color: var(--on); padding: .6rem 1rem; border-radius: 8px;
   z-index: 300; font-family: var(--font-ui); font-size: .85rem; max-width: 90vw; text-align: center;
 }
 body {

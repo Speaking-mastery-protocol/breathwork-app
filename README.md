@@ -17,6 +17,7 @@ Each device connects once with the private link in the "Start here" tab of the S
 - `js/store.js`: saved data and the three built-in breathworks.
 - `js/sync.js`, `js/config.js`: syncing, and the address it uses.
 - `js/app.js`: the screens.
+- `js/theme.js`: the color themes.
 - `css/styles.css` and `css/mobile.css` started as copies from the pronunciation phone app. Changes for this app are in `css/app.css`.
 - `sw.js`: keeps the app's files on the device. New files must be added to its list. Updates show the second time the app is opened.
 
