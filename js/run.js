@@ -48,6 +48,43 @@ function breathSound(run, type, dur) {
 }
 function hush(run) { try { if (run.src) run.src.stop(); } catch (_) {} run.src = null; }
 
+/* Guidance with eyes closed: a voice from the device says each step, and the phone vibrates at each change */
+const SAY = { in: 'Breathe in', top: 'Top off', hold: 'Hold', out: 'Breathe out', rest: 'Breathe normally' };
+const BUZZ = { in: [250], top: [70], hold: [70], out: [110, 90, 110], rest: [400] };
+const canSpeak = 'speechSynthesis' in window, canBuzz = 'vibrate' in navigator && navigator.maxTouchPoints > 0;
+let voiceOn = read('smpb.voice', true), buzzOn = read('smpb.buzz', true), spoken = null;
+if (canSpeak) speechSynthesis.getVoices();   /* the list loads in the background */
+function say(text) {
+  if (!canSpeak || !voiceOn) return;
+  const s = speechSynthesis, voices = s.getVoices().filter(v => /^en/i.test(v.lang));
+  if (s.speaking || s.pending) s.cancel();
+  spoken = new SpeechSynthesisUtterance(text);
+  spoken.lang = 'en-US';
+  /* A voice on the device starts faster and works offline */
+  const v = voices.find(v => v.localService && /US/.test(v.lang)) || voices.find(v => v.localService) || voices[0];
+  if (v) { spoken.voice = v; spoken.lang = v.lang; }
+  s.speak(spoken);
+}
+const quiet = () => { if (canSpeak) speechSynthesis.cancel(); };
+const buzz = pattern => { if (canBuzz && buzzOn) navigator.vibrate(pattern); };
+/* The short hold before a top-off has no words, because "Hold" would run into "Top off" */
+function guide(x, next) {
+  buzz(BUZZ[x.type]);
+  if (!(x.type === 'hold' && next && next.type === 'top')) say(SAY[x.type]);
+}
+const GUIDES = {
+  sound: { name: 'Sound', on: () => soundOn, set: v => { soundOn = v; write('smpb.sound', v); if (!v) hush(RUN); } },
+  voice: { name: 'Voice', on: () => voiceOn, set: v => { voiceOn = v; write('smpb.voice', v); v ? say('Voice on') : quiet(); } },
+  buzz: { name: 'Vibration', on: () => buzzOn, set: v => { buzzOn = v; write('smpb.buzz', v); v ? buzz([120]) : canBuzz && navigator.vibrate(0); } }
+};
+const guideButtons = () => `<div class="row guides">${Object.keys(GUIDES).filter(k => k === 'voice' ? canSpeak : k !== 'buzz' || canBuzz).map(k => `<button class="btn small" data-guide="${k}"></button>`).join('')}</div>`;
+function bindGuides() {
+  document.querySelectorAll('#run [data-guide]').forEach(b => {
+    const g = GUIDES[b.dataset.guide], show = () => { b.textContent = `${g.name} ${g.on() ? 'on' : 'off'}`; b.setAttribute('aria-pressed', g.on()); b.classList.toggle('active', g.on()); };
+    show(); b.onclick = () => { g.set(!g.on()); show(); };
+  });
+}
+
 let wake = null;
 async function keepAwake(on) {
   try {
@@ -68,7 +105,7 @@ function replayPreview() {
 }
 function endPreview() {
   RUN.phase = 'ended';
-  hush(RUN);
+  hush(RUN); say('End of preview');
   const x = RUN.list.at(-1), end = Engine.lungsAt(x, x.dur);
   paintLungs(end.fill, end.size, 0);
   setText('#run-label', 'End of preview'); setText('#run-count', '0'); setText('#run-left', '0:00 left');
@@ -78,10 +115,43 @@ function endPreview() {
 
 const LAST_CYCLE = 'Last breath cycle before the pause between round 1 and round 2';
 
-/* cfg: a breathwork {id, name, level, steps, retention, cycles, rounds, img} or a relaxation {kind:'relax', id, name, blob} */
+/* A hold that lasts until the person taps. A breath gets the lungs full or empty first. */
+const startHold = full => startRun({ kind: 'hold', full, name: 'Breath hold', cycles: 1, rounds: 1, retention: 0, best: Engine.bestHold(DB.sessions, full),
+  steps: [{ type: 'in', sec: 4 }, ...(full ? [] : [{ type: 'out', sec: 4 }])] });
+const HOLD_LIMIT = 900;
+function beginHold(r, now) {
+  Object.assign(r, { phase: 'holding', holdAt: now, startedAt: Date.now() });
+  hush(r); guide({ type: 'hold' });
+  setText('#run-label', 'Hold'); setText('#run-where', 'Tap anywhere when you need to breathe');
+  setText('#run-left', r.cfg.best ? 'Personal best ' + mmss(r.cfg.best) : 'Your first time');
+  $('#run .run-foot').classList.add('holding');
+  $('#run .guides').remove();
+  $('#run-stop').className = 'btn primary big'; $('#run-stop').textContent = 'I need to breathe'; $('#run-stop').focus();
+  $('#run-stop').onclick = null;
+  $('#run').onclick = endHold;
+}
+function holdFrame(r, now) {
+  const t = Math.max(0, now - r.holdAt) / 1000;
+  if (t > HOLD_LIMIT) { cancelRun(); return toast('This hold was not saved, because it ran for 15 minutes.'); }
+  paintLungs(r.cfg.full ? 1 : 0, r.cfg.full && !calm.matches ? 1 + .02 * (1 - Math.cos(2 * Math.PI * t / 1.5)) : 1, now);
+  setText('#run-count', mmss(Math.floor(t)));
+  if (r.cfg.best && t >= r.cfg.best + 1) setText('#run-left', 'New personal best');
+}
+function endHold() {
+  const r = RUN, sec = Math.floor((performance.now() - r.holdAt) / 1000);
+  if (!r || r.phase !== 'holding' || sec < 1) return;
+  const s = { id: newId(), kind: 'hold', full: r.cfg.full, name: r.cfg.name, at: r.startedAt, status: 'Complete', done: sec, total: sec };
+  DB.sessions.push(s); save();
+  leaveRun(); buzz(BUZZ.in); say(SAY[r.cfg.full ? 'out' : 'in']);
+  go({ v: 'done', sid: s.id, best: r.cfg.best }, true);
+}
+const cancelRun = () => { leaveRun(); history.back(); };
+
+/* cfg: a breathwork {id, name, level, steps, retention, cycles, rounds, img} a relaxation {kind:'relax', id, name, blob},
+   or a breath hold (see startHold). check: the rating given before it, {what, before} */
 function startRun(cfg) {
-  const relax = cfg.kind === 'relax', { preview } = cfg;
-  RUN = { cfg, relax, preview, phase: preview ? 'on' : 'countdown', clock: 0, last: performance.now(), paused: false, i: -1, cycles: 0 };
+  const relax = cfg.kind === 'relax', hold = cfg.kind === 'hold', { preview } = cfg;
+  RUN = { cfg, relax, hold, preview, phase: preview ? 'on' : 'countdown', clock: 0, last: performance.now(), paused: false, i: -1, cycles: 0 };
   if (relax) {
     RUN.url = URL.createObjectURL(cfg.blob);
     RUN.audio = new Audio(RUN.url);
@@ -102,20 +172,18 @@ function startRun(cfg) {
     <div class="lungs-box"><div class="halo" id="halo"></div>${relax ? '<img class="run-logo" src="assets/logo.webp" alt="">' : '<canvas id="lungs" width="720" height="722" role="img" aria-label="Lungs"></canvas>'}</div>
     <p class="run-label" id="run-label" aria-live="polite">${preview ? '' : 'Get ready'}</p>
     <div class="timer" id="run-count">${preview ? '' : 10}</div>
-    <div class="run-foot"><div class="bar"><div class="fill" id="run-bar"></div></div><p class="muted" id="run-left">${relax ? '' : 'Total ' + mmss(RUN.total)}</p>
-    <div class="row">${relax ? '<button class="btn" id="run-pause" disabled>Pause</button>' : `<button class="btn" id="run-sound" aria-pressed="${soundOn}">${soundOn ? 'Sound on' : 'Sound off'}</button>`}
-      ${preview ? '<button class="btn" id="run-replay">Replay</button><button class="btn" id="run-stop">Exit</button>' : '<button class="btn danger" id="run-stop">Stop</button>'}</div></div>`;
+    <div class="run-foot"><div class="bar"><div class="fill" id="run-bar"></div></div><p class="muted" id="run-left">${relax ? '' : hold ? 'Breathe normally until the countdown ends' : 'Total ' + mmss(RUN.total)}</p>
+    ${relax ? '' : guideButtons()}
+    <div class="row">${relax ? '<button class="btn" id="run-pause" disabled>Pause</button>' : ''}
+      ${preview ? '<button class="btn" id="run-replay">Replay</button><button class="btn" id="run-stop">Exit</button>' : `<button class="btn danger" id="run-stop">${hold ? 'Cancel' : 'Stop'}</button>`}</div></div>`;
   $('#run').classList.remove('hidden');
   document.body.classList.add('in-session');
   $('#run-stop').onclick = askStop;
   if (preview) $('#run-replay').onclick = replayPreview;
   if (relax) $('#run-pause').onclick = () => pauseRun(!RUN.paused);
   else {
-    $('#run-sound').onclick = e => {
-      soundOn = !soundOn; write('smpb.sound', soundOn);
-      e.target.textContent = soundOn ? 'Sound on' : 'Sound off'; e.target.setAttribute('aria-pressed', soundOn);
-      if (!soundOn) hush(RUN);
-    };
+    bindGuides();
+    if (!preview) say('Get ready');   /* said on the tap, which also allows the voice to speak later */
     paintLungs(cfg.steps[0].type === 'out' ? 1 : 0, 1, 0);
   }
   keepAwake(true);
@@ -138,6 +206,7 @@ function frame(now) {
   r.raf = requestAnimationFrame(frame);
   const dt = (now - r.last) / 1000; r.last = now;
   if (r.paused || r.phase === 'ended') return;
+  if (r.phase === 'holding') return holdFrame(r, now);
   if (r.phase === 'countdown') {
     r.clock += Math.min(1, Math.max(0, dt));
     if (r.clock < 10) return setText('#run-count', String(Math.ceil(10 - r.clock)));
@@ -157,17 +226,19 @@ function frame(now) {
   } else {
     let i = Math.max(0, r.i);
     while (i < r.list.length && r.clock >= r.list[i].start + r.list[i].dur - 1e-9) i++;
-    if (i >= r.list.length) return r.preview ? endPreview() : finishRun(true);
+    if (i >= r.list.length) return r.hold ? beginHold(r, now) : r.preview ? endPreview() : finishRun(true);
     const x = r.list[i], at = Math.max(0, r.clock - x.start);
     if (i !== r.i) {
       r.i = i;
       r.cycles = (x.round - 1) * r.cfg.cycles + (x.retention || x.between ? r.cfg.cycles : x.cycle - 1);
       setText('#run-label', x.retention ? 'Breath retention' : LABEL[x.type]);
-      if (x.between) setText('#run-where', `Between round ${x.round} and round ${x.round + 1}`);
+      if (r.hold) setText('#run-where', `Then hold with ${r.cfg.full ? 'full' : 'empty'} lungs`);
+      else if (x.between) setText('#run-where', `Between round ${x.round} and round ${x.round + 1}`);
       else if (r.cfg.pause) setText('#run-where', LAST_CYCLE);
       else if (!r.preview) setText('#run-where', (r.cfg.rounds > 1 ? `Round ${x.round} of ${r.cfg.rounds}, ` : '') +
         (x.retention ? 'lungs empty' : `${r.cfg.rounds > 1 ? 'breath' : 'Breath'} ${x.cycle} of ${r.cfg.cycles}`));
       breathSound(r, x.type, Math.max(.1, x.dur - at));
+      guide(x, r.list[i + 1]);
     }
     const L = Engine.lungsAt(x, at);
     paintLungs(L.fill, L.size, now);
@@ -177,7 +248,7 @@ function frame(now) {
     setText('#run-left', mmss(Math.ceil(r.total - r.clock)) + ' left');
   }
   /* If the phone closes the app, this is saved as an incomplete session the next time it opens */
-  if (!r.preview && now - (r.savedAt || 0) > 2000) { r.savedAt = now; write(RUNNING, record('Incomplete')); }
+  if (!r.preview && !r.hold && now - (r.savedAt || 0) > 2000) { r.savedAt = now; write(RUNNING, record('Incomplete')); }
 }
 
 function pauseRun(on) {
@@ -194,14 +265,14 @@ function record(status) {
   const { cfg, relax } = RUN;
   return {
     id: RUN.id ||= newId(), kind: relax ? 'relax' : 'breath', workId: cfg.id, name: cfg.name, at: RUN.startedAt, status,
-    done: Math.round(RUN.clock), total: Math.round(RUN.total || 0),
+    done: Math.round(RUN.clock), total: Math.round(RUN.total || 0), ...(cfg.check ? { check: cfg.check } : {}),
     ...(relax ? {} : { level: cfg.level || 0, img: cfg.img || '', steps: cfg.steps, retention: cfg.retention, cycles: cfg.cycles, rounds: cfg.rounds, ...(cfg.between && cfg.between.length ? { between: cfg.between } : {}), cyclesDone: RUN.cycles })
   };
 }
 
 async function askStop() {
   if (!RUN || RUN.asking) return;
-  if (RUN.preview || RUN.phase === 'countdown') { leaveRun(); return history.back(); }
+  if (RUN.preview || RUN.hold || RUN.phase === 'countdown') return cancelRun();
   const r = RUN, was = r.paused;
   r.asking = true; pauseRun(true);
   const stop = await confirmBox('Stop this session?', 'It will be saved as incomplete in your activity.', 'Stop and save', 'Keep going');
@@ -215,14 +286,16 @@ function finishRun(complete) {
   if (complete) { RUN.clock = RUN.total || RUN.clock; if (!RUN.relax) RUN.cycles = RUN.cfg.cycles * RUN.cfg.rounds; }
   const s = record(complete ? 'Complete' : 'Incomplete');
   DB.sessions.push(s); save(); write(RUNNING, null);
+  const spoke = !RUN.relax;
   leaveRun();
+  if (complete && spoke) { buzz([250, 150, 250]); say('Session complete'); }
   go({ v: 'done', sid: s.id }, true);
 }
 function leaveRun() {
   const r = RUN;
   RUN = null;
   if (!r) return;
-  cancelAnimationFrame(r.raf); hush(r);
+  cancelAnimationFrame(r.raf); hush(r); quiet(); $('#run').onclick = null;
   if (r.ctx) r.ctx.close().catch(() => {});
   if (r.audio) { r.audio.onerror = r.audio.onended = null; r.audio.pause(); r.audio.removeAttribute('src'); URL.revokeObjectURL(r.url); }
   write(RUNNING, null); keepAwake(false);
@@ -233,6 +306,7 @@ function leaveRun() {
 /* Leaving the app pauses a breathwork, so no breaths are missed. A relaxation keeps playing. */
 document.addEventListener('visibilitychange', async () => {
   if (!RUN) return;
+  if (RUN.hold) { if (document.hidden) { cancelRun(); toast('The breath hold stopped because you left the app.'); } return; }
   if (RUN.preview) pauseRun(document.hidden);
   if (!document.hidden) return keepAwake(true);
   if (RUN.preview || RUN.relax || RUN.phase !== 'on' || RUN.asking) return;

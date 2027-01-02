@@ -165,7 +165,7 @@ function go(to, replace) {
 window.addEventListener('popstate', e => {
   if (closeDialog) { closeDialog(null); if (RUN) { history.pushState({ v: 'run' }, ''); return; } }
   if (RUN) {
-    if (RUN.preview) return leaveRun();   /* the screen below is still there, at the same place */
+    if (RUN.preview || RUN.hold) return leaveRun();   /* the screen below is still there, at the same place */
     if (RUN.phase === 'countdown') leaveRun();
     else { history.pushState({ v: 'run' }, ''); return askStop(); }
   }
@@ -218,10 +218,47 @@ const VIEWS = {
 
   pick: () => ({
     tab: 'start', crumbs: [START, last('Choose')],
-    html: `<h2 class="page-title">What do you want to do?</h2><div class="gallery two">
+    html: `<h2 class="page-title">What do you need right now?</h2><div class="gallery two goals">${Object.entries(GOALS).map(([k, g]) =>
+        tile(`data-go='${JSON.stringify({ v: 'goal', goal: k })}'`, `<strong>${g.name}</strong><small>${g.small}</small>`)).join('')}</div>
+      <h3 class="sub">Or choose yourself</h3><div class="gallery three">
       ${tile(`data-go='{"v":"breath"}'`, `<img class="pick-img" src="assets/lungs-full.webp" alt=""><strong>Breathwork</strong><small>${plural(allWorks().length, 'session')}</small>`)}
-      ${tile(`data-go='{"v":"relax"}'`, `<img class="pick-img" src="assets/logo.webp" alt=""><strong>Relaxation</strong><small>Your MP3 recordings</small>`)}</div>`
+      ${tile(`data-go='{"v":"relax"}'`, `<img class="pick-img" src="assets/logo.webp" alt=""><strong>Relaxation</strong><small>Your MP3s</small>`)}
+      ${tile(`data-go='{"v":"hold"}'`, `<img class="pick-img" src="assets/step-full.webp" alt=""><strong>Breath hold</strong><small>Time yourself</small>`)}</div>`
   }),
+
+  /* A suggestion for a goal. Each length is [breath cycles, rounds]. */
+  goal: at => {
+    const g = GOALS[at.goal];
+    if (!g) return null;
+    const w = getWork(g.id), n = at.n ?? g.pick, [cycles, rounds] = g.lengths[n], p = { ...chosen({ id: w.id, cycles, rounds }), between: [] };
+    return {
+      tab: 'start', crumbs: [START, PICK, last(g.name)],
+      html: `<h2 class="page-title">${g.name}: try ${esc(w.name)}</h2><p>${g.why}</p>${previewOf(p)}
+        <h3 class="sub">How long?</h3>${chips(g.lengths.map((_, i) => i), n, 'data-n', i => { const [c, r] = g.lengths[i]; return Math.round(Engine.totalSec({ ...p, cycles: c, rounds: r }) / 60) + ' min'; })}
+        <p class="muted center">${plural(cycles, 'breath cycle')}${rounds > 1 ? ` in each of ${rounds} rounds` : ''}, ${mmss(Engine.totalSec(p))} in total.</p>
+        <div class="startbar"><button class="btn primary big wide" id="start">Start session</button><button class="btn wide" id="own">Set my own length</button><button class="btn wide" data-go='{"v":"breath"}'>Choose another breathwork</button></div>`,
+      bind: el => {
+        el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => go({ ...at, n: +b.dataset.n }, true));
+        el.querySelector('#start').onclick = () => begin(p, g.what);
+        el.querySelector('#own').onclick = () => go({ v: 'cycles', id: w.id, lv: 0, what: g.what });
+      }
+    };
+  },
+
+  hold: at => {
+    const full = at.full !== false, best = Engine.bestHold(DB.sessions, full);
+    return {
+      tab: 'start', crumbs: [START, PICK, last('Breath hold')],
+      html: `<h2 class="page-title">How long can you hold your breath?</h2><p class="muted">The app guides one breath, then the clock runs until you tap. Sit or lie down, and never do this in water or while driving.</p>
+        <h3 class="sub">Hold with</h3><div class="lung-pick" role="group" aria-label="Lungs">${[true, false].map(f => `<button class="lung${f === full ? ' on' : ''}" data-full="${f ? 1 : ''}" aria-pressed="${f === full}"><img src="assets/lungs-${f ? 'full' : 'empty'}.webp" alt="">${f ? 'Full lungs' : 'Empty lungs'}</button>`).join('')}</div>
+        <div class="tile best"><small>Personal best, ${full ? 'full' : 'empty'} lungs</small><strong>${best ? mmss(best) : 'None yet'}</strong></div>
+        <div class="startbar"><button class="btn primary big wide" id="start">Start breath hold</button>${best ? `<button class="btn wide" data-go='${JSON.stringify({ v: 'progress', full })}'>See my progress</button>` : ''}</div>`,
+      bind: el => {
+        el.querySelectorAll('[data-full]').forEach(b => b.onclick = () => go({ v: 'hold', full: !!b.dataset.full }, true));
+        el.querySelector('#start').onclick = () => startHold(full);
+      }
+    };
+  },
 
   breath: () => ({
     tab: 'start', crumbs: [START, PICK, last('Breathwork')],
@@ -298,7 +335,7 @@ const VIEWS = {
         el.querySelectorAll('[data-n]').forEach(x => x.onclick = () => go({ ...at, between: b, rounds: +x.dataset.n }, true));
         el.querySelector('#start').onclick = () => {
           if (p.rounds > 1) write(BETWEEN, { ...read(BETWEEN, {}), [at.id]: b });
-          startRun(p);
+          begin(p, at.what);
         };
         if (p.rounds > 1) bindBetween(el.querySelector('#between'), p, b, () => { history.replaceState({ ...at, between: b }, ''); p.between = betweenSteps(p, b); total(); });
         total();
@@ -309,11 +346,22 @@ const VIEWS = {
   done: at => {
     const s = DB.sessions.find(x => x.id === at.sid);
     if (!s) return null;
+    if (s.kind === 'hold') return {
+      tab: 'start',
+      html: `<div class="finished"><img src="assets/lungs-${s.full ? 'full' : 'empty'}.webp" alt="" width="150" height="150"><h2 class="page-title">${s.done > (at.best || 0) ? (at.best ? 'New personal best' : 'Your first time is saved') : 'Breath hold saved'}</h2>
+        <strong class="hero">${mmss(s.done)}</strong><p class="muted">${s.full ? 'Full' : 'Empty'} lungs${at.best ? `. ${s.done > at.best ? 'Your best was' : 'Your best is'} ${mmss(at.best)}` : ''}</p>
+        <button class="btn primary wide" data-go='{"v":"start"}'>Done</button><button class="btn wide" data-go='${JSON.stringify({ v: 'hold', full: s.full })}'>Try again</button>
+        <button class="btn wide" data-go='${JSON.stringify({ v: 'progress', full: s.full })}'>See my progress</button><button class="btn ghost wide" id="drop">Don't keep this time</button></div>`,
+      bind: el => el.querySelector('#drop').onclick = () => { DB.sessions = DB.sessions.filter(x => x !== s); save(); toast('This time was removed.'); go({ v: 'hold', full: s.full }, true); }
+    };
+    const c = s.check;
     return {
       tab: 'start',
+      bind: el => el.querySelectorAll('[data-score]').forEach(b => b.onclick = () => { c.after = +b.dataset.score; save(); redraw(); }),
       html: `<div class="finished"><img src="assets/logo.webp" alt="" width="150" height="150"><h2 class="page-title">${s.status === 'Complete' ? 'Session complete' : 'Session saved as incomplete'}</h2>
         <p class="muted">${esc(s.name)}, ${mmss(s.done)}${s.status === 'Complete' ? '' : ' of ' + mmss(s.total)}</p>
-        <button class="btn primary wide" data-go='{"v":"start"}'>Done</button><button class="btn wide" data-go='{"v":"activity"}'>See my activity</button></div>`
+        ${c ? `<div class="card check">${c.after ? `<p>${checkText(c)}</p>` : `<h3 class="sub">${CHECK[c.what].now}</h3>${scale(c.what)}<p class="muted">Before the session: ${c.before}</p>`}</div>` : ''}
+        <button class="btn${c && !c.after ? '' : ' primary'} wide" data-go='{"v":"start"}'>Done</button><button class="btn wide" data-go='{"v":"activity"}'>See my activity</button></div>`
     };
   },
 
@@ -329,7 +377,7 @@ const VIEWS = {
       html: `<h2 class="page-title center">${esc(t.name)}</h2><p class="muted center">${t.secs ? mmss(t.secs) : ''}</p>${roundButton('Start session', 'id="start"')}
         ${fromLib ? '<div class="row"><button class="btn" id="rename">Rename</button><button class="btn danger" id="del">Delete</button></div>' : ''}`,
       bind: el => {
-        el.querySelector('#start').onclick = () => startRun({ kind: 'relax', ...t });
+        el.querySelector('#start').onclick = () => begin({ kind: 'relax', ...t });
         if (!fromLib) return;
         el.querySelector('#rename').onclick = async () => { const name = await askName('Rename', t.name); if (name) { await Tracks.put({ ...t, name }); redraw(); } };
         el.querySelector('#del').onclick = async () => { if (await confirmBox(`Delete “${t.name}”?`, 'The recording is removed from this device. Past sessions stay in your activity.', 'Delete', 'Keep it')) { await Tracks.del(t.id); go({ v: 'library', kind: 'relax' }, true); } };
@@ -493,13 +541,36 @@ const VIEWS = {
     const inMonth = DB.sessions.filter(s => { const t = new Date(s.at); return t.getFullYear() === y && t.getMonth() === mo; });
     return {
       tab: 'activity',
-      html: `<div class="cal-head"><button class="btn small" data-prev aria-label="Previous month">‹</button><strong>${first.toLocaleString(undefined, { month: 'long', year: 'numeric' })}</strong><button class="btn small" data-next aria-label="Next month">›</button></div>
+      html: `${activitySwitch('activity')}<div class="cal-head"><button class="btn small" data-prev aria-label="Previous month">‹</button><strong>${first.toLocaleString(undefined, { month: 'long', year: 'numeric' })}</strong><button class="btn small" data-next aria-label="Next month">›</button></div>
         <div class="cal">${cells}</div><p class="muted note">${inMonth.length ? `${plural(inMonth.length, 'session')} this month, ${mmss(inMonth.reduce((n, s) => n + s.done, 0))} in total.` : 'No sessions this month.'}</p>`,
       bind: el => {
         const turn = n => { const m = new Date(y, mo + n, 1); go({ v: 'activity', month: [m.getFullYear(), m.getMonth()] }, true); };
         el.querySelector('[data-prev]').onclick = () => turn(-1);
         el.querySelector('[data-next]').onclick = () => turn(1);
         el.querySelectorAll('[data-day]').forEach(b => b.onclick = () => go({ v: 'day', key: b.dataset.day }));
+      }
+    };
+  },
+
+  /* ===== Activity: breath holds over time, and what the check-ins say ===== */
+  progress: at => {
+    const has = f => Engine.holdsOf(DB.sessions, f).length, full = at.full ?? (has(true) > 0 || !has(false)), list = Engine.holdsOf(DB.sessions, full);
+    const best = Engine.bestHold(DB.sessions, full), what = at.what || (Engine.helped(DB.sessions, 'stress').length || !Engine.helped(DB.sessions, 'energy').length ? 'stress' : 'energy');
+    const pick = (attr, on, opts) => `<div class="switch">${opts.map(([v, l]) => `<button class="btn${v === on ? ' active' : ''}" ${attr}="${v}" aria-pressed="${v === on}">${l}</button>`).join('')}</div>`;
+    return {
+      tab: 'activity',
+      html: `${activitySwitch('progress')}
+        <h2 class="page-title">Breath hold</h2>${pick('data-full', full, [[true, 'Full lungs'], [false, 'Empty lungs']])}
+        ${list.length ? `<div class="card"><small class="muted">Personal best</small><strong class="hero">${mmss(best)}</strong>${holdChart(list, best)}
+          <details><summary>All times</summary><ol class="times-list">${[...list].reverse().map(s => `<li><button data-go='${JSON.stringify({ v: 'session', sid: s.id })}'><span>${new Date(s.at).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })}, ${timeOf(s)}</span><strong>${mmss(s.done)}</strong></button></li>`).join('')}</ol></details></div>`
+          : `<p class="empty">No breath holds with ${full ? 'full' : 'empty'} lungs yet.</p>`}
+        <button class="btn wide" data-go='${JSON.stringify({ v: 'hold', full })}'>Time a breath hold</button>
+        <h2 class="page-title">What helps you most</h2>${pick('data-what', what, [['stress', 'Less stress'], ['energy', 'More energy']])}${helpedList(what)}`,
+      bind: el => {
+        const stay = to => { const y = scrollY; go({ v: 'progress', full, what, ...to }, true); requestAnimationFrame(() => scrollTo(0, y)); };
+        el.querySelectorAll('button[data-full]').forEach(b => b.onclick = () => stay({ full: b.dataset.full === 'true' }));
+        el.querySelectorAll('[data-what]').forEach(b => b.onclick = () => stay({ what: b.dataset.what }));
+        bindHoldChart(el, list);
       }
     };
   },
@@ -516,12 +587,17 @@ const VIEWS = {
   session: at => {
     const s = DB.sessions.find(x => x.id === at.sid);
     if (!s) return null;
-    const key = dayKey(new Date(s.at)), fact = (k, v) => `<div class="tile"><small>${k}</small><strong>${v}</strong></div>`, relax = s.kind === 'relax';
+    const key = dayKey(new Date(s.at)), fact = (k, v) => `<div class="tile"><small>${k}</small><strong>${v}</strong></div>`, relax = s.kind === 'relax', c = s.check;
+    if (s.kind === 'hold') return {
+      tab: 'activity', crumbs: [activityCrumb(key), [dayLabel(key), { v: 'day', key }], last(s.name)],
+      html: `<h2 class="page-title">${esc(s.name)}</h2><div class="gallery facts">${fact('Time held', mmss(s.done))}${fact('Lungs', s.full ? 'Full' : 'Empty')}${fact('Personal best', mmss(Engine.bestHold(DB.sessions, !!s.full)))}${fact('Started', timeOf(s))}</div>
+        <div class="startbar"><button class="btn primary wide" data-go='${JSON.stringify({ v: 'hold', full: !!s.full })}'>Hold again</button><button class="btn wide" data-go='${JSON.stringify({ v: 'progress', full: !!s.full })}'>See my progress</button></div>`
+    };
     return {
       tab: 'activity', crumbs: [activityCrumb(key), [dayLabel(key), { v: 'day', key }], last(s.name)],
       html: `<div class="title-row"><h2 class="page-title">${esc(s.name)}</h2>${status(s)}</div>${relax ? '' : previewOf(s)}
         <div class="gallery facts">${fact('Started', timeOf(s))}${fact('Time', s.status === 'Complete' ? mmss(s.done) : `${mmss(s.done)} of ${mmss(s.total)}`)}
-        ${relax ? '' : fact('Breath cycles', s.status === 'Complete' ? s.cycles * s.rounds : `${s.cyclesDone} of ${s.cycles * s.rounds}`) + fact('Rounds', s.rounds) + fact('Level', (s.level || 0) + 1)}</div>
+        ${relax ? '' : fact('Breath cycles', s.status === 'Complete' ? s.cycles * s.rounds : `${s.cyclesDone} of ${s.cycles * s.rounds}`) + fact('Rounds', s.rounds) + fact('Level', (s.level || 0) + 1)}${c ? fact(CHECK[c.what].name, c.after ? `${c.before} before, ${c.after} after` : `${c.before} before`) : ''}</div>
         ${relax ? '' : stepList(s) + (s.between ? `<h3 class="sub">Between rounds</h3><ol class="steplist">${s.between.map(x => `<li><span>${betweenName(x)}</span><strong>${secText(x.sec)}</strong></li>`).join('')}</ol>` : '') + (getWork(s.workId) ? '<div class="startbar"><button class="btn primary wide" id="again">Do this session again</button></div>' : '')}`,
       bind: el => { const b = el.querySelector('#again'); if (b) b.onclick = () => go({ v: 'rounds', id: s.workId, lv: s.level, secs: secsOf(s), cycles: s.cycles, rounds: s.rounds, between: betweenOf(s) }); }
     };
@@ -531,6 +607,92 @@ const status = s => `<span class="status ${s.status === 'Complete' ? 'done' : 'w
 const timeOf = s => new Date(s.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const dayLabel = k => keyDate(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const activityCrumb = k => { const d = keyDate(k); return ['Activity', { v: 'activity', month: [d.getFullYear(), d.getMonth()] }]; };
+
+/* ---------- Goals ---------- */
+const GOALS = {
+  calm: { name: 'Calm down', small: 'Let the stress go', id: 'relaxation', what: 'stress', pick: 1, lengths: [[13, 1], [21, 1], [43, 1]],
+    why: 'Slow, deep breaths with a long breath out.' },
+  sleep: { name: 'Sleep', small: 'Wind down for the night', id: 'relaxation', what: 'stress', pick: 1, lengths: [[21, 1], [43, 1], [64, 1]],
+    why: 'The same slow breaths for longer, so you have time to wind down.' },
+  focus: { name: 'Focus', small: 'Clear your head', id: 'five-step', what: 'energy', pick: 1, lengths: [[10, 1], [17, 1], [33, 1]],
+    why: 'A steady pattern with two holds gives your attention one thing to follow.' },
+  energy: { name: 'Energy', small: 'Wake yourself up', id: 'energy', what: 'energy', pick: 0, lengths: [[30, 1], [30, 2], [30, 3]],
+    why: 'Fast breaths, then a 60-second hold with empty lungs. Sit or lie down for this one.' }
+};
+
+/* ---------- Check-in before and after a session ---------- */
+const CHECK = {
+  stress: { name: 'Stress', now: 'How stressed are you now?', low: 'Very calm', high: 'Very stressed' },
+  energy: { name: 'Energy', now: 'How much energy do you have now?', low: 'Very tired', high: 'Full of energy' }
+};
+const scale = what => `<div class="scale">${upTo(10, 1).slice(1).map(n => `<button class="chip" data-score="${n}" aria-label="${n} out of 10">${n}</button>`).join('')}</div>
+  <div class="scale-ends muted"><span>1: ${CHECK[what].low}</span><span>10: ${CHECK[what].high}</span></div>`;
+const checkText = c => `${CHECK[c.what].name} ${c.after === c.before ? `stayed at ${c.before}` : `went ${c.after > c.before ? 'up' : 'down'} from ${c.before} to ${c.after}`}.`;
+/* Asks for the rating, then starts. Choosing a number starts at once, so the tap also allows sound. What was last rated is remembered. */
+const CHECKED = 'smpb.check';
+async function begin(cfg, what) {
+  what = what || read(CHECKED, {})[cfg.id] || (cfg.id === 'energy' ? 'energy' : 'stress');
+  const before = await dialog('', (m, done) => {
+    const draw = () => {
+      m.firstChild.innerHTML = `<h2>Before you start</h2><div class="switch">${Object.keys(CHECK).map(k => `<button class="btn${k === what ? ' active' : ''}" data-what="${k}" aria-pressed="${k === what}">${CHECK[k].name}</button>`).join('')}</div>
+        <p class="confirm-text">${CHECK[what].now}</p>${scale(what)}<div class="row"><button class="btn" data-cancel>Cancel</button><button class="btn" data-skip>Skip and start</button></div>`;
+      m.querySelectorAll('[data-what]').forEach(b => b.onclick = () => { what = b.dataset.what; draw(); });
+      m.querySelectorAll('[data-score]').forEach(b => b.onclick = () => done(+b.dataset.score));
+      m.querySelector('[data-skip]').onclick = () => done('skip');
+      m.querySelector('[data-cancel]').onclick = () => done(null);
+    };
+    draw();
+  });
+  if (!before) return;
+  if (before === 'skip') return startRun(cfg);
+  write(CHECKED, { ...read(CHECKED, {}), [cfg.id]: what });
+  startRun({ ...cfg, check: { what, before } });
+}
+
+/* ---------- Progress ---------- */
+const activitySwitch = on => `<div class="switch">${[['activity', 'Calendar'], ['progress', 'Progress']].map(([v, l]) => `<button class="btn${v === on ? ' active' : ''}" data-go='{"v":"${v}"}' aria-pressed="${v === on}">${l}</button>`).join('')}</div>`;
+/* One line, oldest to newest, evenly spaced. Only the best and the newest times are written in it; the rest show on touch. */
+const CH = { w: 340, h: 190, l: 40, r: 22, t: 26, b: 26 };
+const chartX = (i, n) => n === 1 ? (CH.l + CH.w - CH.r) / 2 : CH.l + i * (CH.w - CH.l - CH.r) / (n - 1);
+const shortDate = s => new Date(s.at).toLocaleDateString([], { day: 'numeric', month: 'short' });
+function holdChart(list, best) {
+  const n = list.length, step = [5, 10, 15, 30, 60, 120, 300].find(s => best / s <= 4) || 300, top = Math.ceil(best * 1.02 / step) * step;
+  const y = v => CH.h - CH.b - v / top * (CH.h - CH.t - CH.b), pts = list.map((s, i) => [chartX(i, n), y(s.done)]);
+  const iBest = list.findIndex(s => s.done === best), edge = i => i === 0 && n > 1 ? 'start' : i === n - 1 && n > 1 ? 'end' : 'middle';
+  const label = i => `<text class="val" x="${pts[i][0]}" y="${pts[i][1] - 10}" text-anchor="${edge(i)}">${mmss(list[i].done)}</text>`;
+  return `<div class="chart" id="hold-chart"><svg viewBox="0 0 ${CH.w} ${CH.h}" tabindex="0" role="img" aria-label="Your breath holds over time. ${plural(n, 'hold')}, best ${mmss(best)}, newest ${mmss(list[n - 1].done)}.">
+    ${upTo(top / step, 1).map(k => `<line class="grid" x1="${CH.l}" x2="${CH.w - 8}" y1="${y(k * step)}" y2="${y(k * step)}"/><text x="${CH.l - 8}" y="${y(k * step) + 4}" text-anchor="end">${mmss(k * step)}</text>`).join('')}
+    <line class="cross" y1="${CH.t}" y2="${CH.h - CH.b}" visibility="hidden"/>
+    ${n > 1 ? `<polyline points="${pts.map(p => p.join()).join(' ')}"/>` : ''}
+    ${pts.map(([a, b], i) => n <= 20 || i === iBest || i === n - 1 ? `<circle cx="${a}" cy="${b}" r="4.5"/>` : '').join('')}<circle class="at" r="6" visibility="hidden"/>
+    ${label(iBest)}${n - 1 !== iBest && pts[n - 1][0] - pts[iBest][0] > 44 ? label(n - 1) : ''}
+    <text x="${pts[0][0]}" y="${CH.h - 6}" text-anchor="${n > 1 ? 'start' : 'middle'}">${shortDate(list[0])}</text>${n > 1 && shortDate(list[0]) !== shortDate(list[n - 1]) ? `<text x="${pts[n - 1][0]}" y="${CH.h - 6}" text-anchor="end">${shortDate(list[n - 1])}</text>` : ''}
+  </svg><p class="tip muted" aria-live="polite">${n > 1 ? 'Touch the line to see each time.' : 'Do another hold to see your line grow.'}</p></div>`;
+}
+function bindHoldChart(el, list) {
+  const box = el.querySelector('#hold-chart'), n = list.length;
+  if (!box || n < 2) return;
+  const svg = box.querySelector('svg'), cross = svg.querySelector('.cross'), dot = svg.querySelector('.at'), best = Math.max(...list.map(s => s.done));
+  const pts = svg.querySelector('polyline').getAttribute('points').split(' ').map(p => p.split(',').map(Number));
+  let now = n - 1;
+  const show = i => {
+    now = Math.min(n - 1, Math.max(0, i));
+    const [x, y] = pts[now], s = list[now];
+    cross.setAttribute('x1', x); cross.setAttribute('x2', x); dot.setAttribute('cx', x); dot.setAttribute('cy', y);
+    cross.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', 'visible');
+    box.querySelector('.tip').textContent = `${shortDate(s)}, ${timeOf(s)}: ${mmss(s.done)}${s.done === best ? ', your best' : ''}`;
+  };
+  const near = e => { const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * CH.w; show(Math.round((x - CH.l) / (CH.w - CH.l - CH.r) * (n - 1))); };
+  svg.onpointermove = svg.onpointerdown = near;
+  svg.onfocus = () => show(now);   /* the marker shows where the focus is */
+  svg.onkeydown = e => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); show(now + d); } };
+}
+function helpedList(what) {
+  const list = Engine.helped(DB.sessions, what), max = Math.max(1, ...list.map(x => x.by)), one = n => String(Math.round(Math.abs(n) * 10) / 10);
+  if (!list.length) return `<p class="empty">Rate your ${what} before and after a session, and it shows here which one helps you most.</p>`;
+  const words = x => { const n = one(x.by); return n === '0' ? 'No change' : `${(x.by > 0) === (what === 'energy') ? 'Up' : 'Down'} ${n}`; };
+  return `<ol class="card helped">${list.map(x => `<li><div><strong>${esc(x.name)}</strong><span>${words(x)}</span></div><div class="track"><i style="width:${Math.max(0, x.by) / max * 100}%"></i></div><small class="muted">Average of ${plural(x.n, 'session')}</small></li>`).join('')}</ol>`;
+}
 
 /* ---------- Between rounds ---------- */
 /* Changes b (see newBetween) and calls changed() after every change */

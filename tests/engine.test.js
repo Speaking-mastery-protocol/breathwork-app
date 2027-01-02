@@ -77,3 +77,14 @@ test('between rounds: breaths that a hold needs are added, and the lungs never j
     v.slice(1).forEach((x, i) => { const a = E.lungsAt(v[i], v[i].dur), b = E.lungsAt(x, 0); near(a.fill, b.fill); near(a.size, b.size); near(x.start, v[i].start + v[i].dur); });
   }
 });
+
+test('breath holds keep full and empty apart, and check-ins rank what helps most', () => {
+  const h = (at, full, done) => ({ kind: 'hold', at, full, done });
+  const s = [h(3, true, 40), h(1, true, 62), h(2, false, 20), { at: 4, name: 'Other', done: 300 }];
+  assert.deepEqual(E.holdsOf(s, true).map(x => x.done), [62, 40]);
+  assert.deepEqual([E.bestHold(s, true), E.bestHold(s, false), E.bestHold([], true)], [62, 20, 0]);
+  const c = (workId, name, what, before, after, at = 1) => ({ workId, name, at, check: { what, before, after } });
+  const l = [c('a', 'Old', 'stress', 8, 4), c('a', 'New', 'stress', 6, 5, 2), c('b', 'B', 'stress', 5, 7), c('b', 'B', 'energy', 3, 9), c('b', 'B', 'stress', 9)];
+  assert.deepEqual(E.helped(l, 'stress'), [{ name: 'New', n: 2, by: 2.5 }, { name: 'B', n: 1, by: -2 }]);
+  assert.deepEqual(E.helped(l, 'energy'), [{ name: 'B', n: 1, by: 6 }]);
+});

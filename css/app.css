@@ -158,3 +158,45 @@ body.in-session .screen { visibility: hidden; }
 .add-breath { border-color: var(--accent-2); }
 #between ~ .startbar { position: static; }
 #preview-between { margin-top: .9rem; }
+
+/* Goals and breath hold */
+.goals .tile-card { padding: 1rem .6rem; border-color: var(--accent-2); }
+.gallery.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gallery.three .tile-card { text-align: center; align-items: center; }
+@media (max-width: 640px) { .gallery.three { gap: .5rem; } .gallery.three .tile-card { padding: .7rem .3rem; } .gallery.three strong { font-size: 1.05rem; } }
+.tile.best { margin: 1rem 0; }
+.hero { display: block; font: 700 3rem/1.1 var(--font-ui); color: var(--text); }
+.run-foot.holding .bar { display: none; }
+#run .guides { gap: .4rem; }
+#run .guides .btn { min-width: 0; min-height: 44px; font-size: .85rem; }
+
+/* Check-in */
+.scale { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; margin: .6rem 0 .4rem; }
+.scale .chip { min-height: 52px; }
+.scale .chip, .lung { --text: var(--ink); background: var(--bg); color: var(--ink); }
+.scale-ends { display: flex; justify-content: space-between; font-size: .85rem; margin-bottom: 1rem; }
+.check { width: 100%; margin: 0; }
+.check .sub { margin-top: 0; }
+.check p { margin: 0; }
+
+/* Progress */
+.chart svg { display: block; width: 100%; max-width: 620px; height: auto; margin: .6rem auto 0; touch-action: pan-y; }
+.chart text { font: 500 11px var(--font-ui); fill: var(--sink-muted); }
+.chart .val { font: 600 13px var(--font-ui); fill: var(--sink); }
+.chart .grid { stroke: var(--olive); stroke-width: 1; }
+.chart .cross { stroke: var(--sink-muted); stroke-width: 1; }
+.chart polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart circle { fill: var(--accent); stroke: var(--surface); stroke-width: 2; }
+.chart .tip { text-align: center; margin: .3rem 0 .6rem; font-size: .9rem; }
+.card summary { cursor: pointer; padding: .7rem 0; color: var(--text); }
+.times-list { list-style: none; margin: 0; padding: 0; }
+.times-list button { display: flex; justify-content: space-between; width: 100%; min-height: 44px; align-items: center; background: none; border: 0; border-top: 1px solid var(--olive); color: var(--text); font: 400 .95rem var(--font-ui); cursor: pointer; }
+.helped { list-style: none; display: grid; gap: 1rem; }
+.helped li > div:first-child { display: flex; justify-content: space-between; gap: 1rem; font: 600 .95rem var(--font-ui); }
+.helped .track { margin: .4rem 0 .2rem; }
+.helped .track i { display: block; height: 10px; border-radius: 0 4px 4px 0; background: var(--accent); }
+.chart svg:focus { outline: none; }
+
+/* Short screens: smaller lungs, so Stop is always in view */
+@media (max-height: 700px) and (orientation: portrait) { .lungs-box { --box: min(88vw, 40dvh); } #run .guides .btn { padding: .3rem .5rem; } .run-label { font-size: 2.1rem; } .run-foot { gap: .4rem; } }
+@media (max-height: 480px) and (orientation: landscape) { .run-foot { gap: .3rem; } #run { gap: .2rem; } }

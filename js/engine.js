@@ -127,6 +127,22 @@ A step is {type, sec}. Types: in (breathe in), top (top-off breath), hold, out (
     return { fill, size };
   }
 
-  const api = { EXPAND, MAX_STEPS, lungsAfter, nextTypes, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, BREATH_SEC, MAX_BETWEEN, fullAfter, fullAtEnd, fitBetween, cyclesFor, cycleSec, totalSec, timeline, betweenPreview, lungsAt };
+  /* Breath holds: the ones done with full or with empty lungs, oldest first, and the longest */
+  const holdsOf = (sessions, full) => sessions.filter(s => s.kind === 'hold' && !!s.full === full).sort((a, b) => a.at - b.at);
+  const bestHold = (sessions, full) => holdsOf(sessions, full).reduce((n, s) => Math.max(n, s.done), 0);
+
+  /* How much each session type helped, from the check-ins: less stress or more energy, on average. Most helpful first. */
+  const better = c => c.what === 'stress' ? c.before - c.after : c.after - c.before;
+  function helped(sessions, what) {
+    const by = {};
+    sessions.filter(s => s.check && s.check.what === what && s.check.after).forEach(s => {
+      const g = by[s.workId || s.name] ||= { at: 0, sum: 0, n: 0 };
+      g.sum += better(s.check); g.n++;
+      if (s.at >= g.at) { g.at = s.at; g.name = s.name; }
+    });
+    return Object.values(by).map(g => ({ name: g.name, n: g.n, by: g.sum / g.n })).sort((a, b) => b.by - a.by || b.n - a.n);
+  }
+
+  const api = { holdsOf, bestHold, helped, EXPAND, MAX_STEPS, lungsAfter, nextTypes, isPreTop, canFinish, SIPS, times, timesAt, HOLD_MAX, isHold, holdSec, BREATH_SEC, MAX_BETWEEN, fullAfter, fullAtEnd, fitBetween, cyclesFor, cycleSec, totalSec, timeline, betweenPreview, lungsAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Engine = api;
 })(typeof self !== 'undefined' ? self : this);
