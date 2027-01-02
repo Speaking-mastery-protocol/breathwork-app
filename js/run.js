@@ -68,10 +68,17 @@ function say(text) {
 const quiet = () => { if (canSpeak) speechSynthesis.cancel(); };
 const buzz = pattern => { if (canBuzz && buzzOn) navigator.vibrate(pattern); };
 /* The short hold before a top-off has no words, because "Hold" would run into "Top off" */
-function guide(x, next) {
-  buzz(BUZZ[x.type]);
-  if (!(x.type === 'hold' && next && next.type === 'top')) say(SAY[x.type]);
+function guide(x, next, prev, how, always) {
+  buzz(x.dur < 1 ? [40] : BUZZ[x.type]);
+  if (x.dur < .8 || x.type === 'hold' && next && next.type === 'top') return;
+  /* A cue such as "left nostril" is said while there is time. One that never changes is said in the first two breaths only. */
+  const cue = how && x.dur >= 1.6 && (always || x.cycle <= 2) ? how.replace(/"/g, '') : '';
+  const words = x.dur < 1.6 && { in: 'In', out: 'Out' }[x.type] || SAY[x.type];
+  say(!cue ? words : prev && prev.type === x.type ? cue : x.dur >= 2.5 ? `${words}, ${cue}` : words);
 }
+const cueOf = (cfg, x) => x && !x.between && cfg.steps[x.step] && cfg.steps[x.step].how || '';
+/* Do breaths of the same kind have different cues, such as left and right? */
+const cuesVary = steps => ['in', 'hold', 'out'].some(t => new Set(steps.filter(s => s.type === t).map(s => s.how)).size > 1);
 const GUIDES = {
   sound: { name: 'Sound', on: () => soundOn, set: v => { soundOn = v; write('smpb.sound', v); if (!v) hush(RUN); } },
   voice: { name: 'Voice', on: () => voiceOn, set: v => { voiceOn = v; write('smpb.voice', v); v ? say('Voice on') : quiet(); } },
@@ -105,7 +112,7 @@ function replayPreview() {
 }
 function endPreview() {
   RUN.phase = 'ended';
-  hush(RUN); say('End of preview');
+  hush(RUN); say('End of preview'); if ($('#run-how')) setText('#run-how', '');
   const x = RUN.list.at(-1), end = Engine.lungsAt(x, x.dur);
   paintLungs(end.fill, end.size, 0);
   setText('#run-label', 'End of preview'); setText('#run-count', '0'); setText('#run-left', '0:00 left');
@@ -121,7 +128,7 @@ const startHold = full => startRun({ kind: 'hold', full, name: 'Breath hold', cy
 const HOLD_LIMIT = 900;
 function beginHold(r, now) {
   Object.assign(r, { phase: 'holding', holdAt: now, startedAt: Date.now() });
-  hush(r); guide({ type: 'hold' });
+  hush(r); guide({ type: 'hold', dur: 9 });
   setText('#run-label', 'Hold'); setText('#run-where', 'Tap anywhere when you need to breathe');
   setText('#run-left', r.cfg.best ? 'Personal best ' + mmss(r.cfg.best) : 'Your first time');
   $('#run .run-foot').classList.add('holding');
@@ -171,6 +178,7 @@ function startRun(cfg) {
     <div class="run-head"><p class="run-name">${esc(cfg.name)}</p><p class="muted" id="run-where">${first}</p></div>
     <div class="lungs-box"><div class="halo" id="halo"></div>${relax ? '<img class="run-logo" src="assets/logo.webp" alt="">' : '<canvas id="lungs" width="720" height="722" role="img" aria-label="Lungs"></canvas>'}</div>
     <p class="run-label" id="run-label" aria-live="polite">${preview ? '' : 'Get ready'}</p>
+    ${!relax && cfg.steps.some(s => s.how) ? '<p class="run-how" id="run-how"></p>' : ''}
     <div class="timer" id="run-count">${preview ? '' : 10}</div>
     <div class="run-foot"><div class="bar"><div class="fill" id="run-bar"></div></div><p class="muted" id="run-left">${relax ? '' : hold ? 'Breathe normally until the countdown ends' : 'Total ' + mmss(RUN.total)}</p>
     ${relax ? '' : guideButtons()}
@@ -238,7 +246,8 @@ function frame(now) {
       else if (!r.preview) setText('#run-where', (r.cfg.rounds > 1 ? `Round ${x.round} of ${r.cfg.rounds}, ` : '') +
         (x.retention ? 'lungs empty' : `${r.cfg.rounds > 1 ? 'breath' : 'Breath'} ${x.cycle} of ${r.cfg.cycles}`));
       breathSound(r, x.type, Math.max(.1, x.dur - at));
-      guide(x, r.list[i + 1]);
+      if ($('#run-how')) setText('#run-how', cueOf(r.cfg, x));
+      guide(x, r.list[i + 1], r.list[i - 1], cueOf(r.cfg, x), r.vary ??= cuesVary(r.cfg.steps));
     }
     const L = Engine.lungsAt(x, at);
     paintLungs(L.fill, L.size, now);

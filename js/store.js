@@ -1,13 +1,13 @@
 /***** What is saved on this device. Breathworks, levels and sessions are in localStorage; MP3 files are in IndexedDB. *****/
 const KEY = 'smpb.data', DRAFT = 'smpb.draft', RUNNING = 'smpb.running';
 
-/* The three breathworks from the app document. Levels added to them are saved in DB.levels. */
+/* The three breathworks from the app document. They come first in their type of the suggested ones (js/library.js). Levels added to them are saved in DB.levels. */
 const BUILT_IN = [
-  { id: 'relaxation', name: 'Relaxation', img: 'assets/relaxation.webp', cycles: 21, rounds: 1, retention: 0,
+  { id: 'relaxation', name: 'Relaxation', type: 'relax', grade: 1, about: 'A deep breath with a small top-up, then a slow breath out. 21 of these take about 5 minutes.', img: 'assets/relaxation.webp', cycles: 21, rounds: 1, retention: 0,
     steps: [{ type: 'in', sec: 5 }, { type: 'hold', sec: 1 }, { type: 'top', sec: 1 }, { type: 'hold', sec: 2 }, { type: 'out', sec: 5 }] },
-  { id: 'energy', name: 'Energy Boost', img: 'assets/energy.webp', cycles: 30, rounds: 1, retention: 60,
+  { id: 'energy', name: 'Energy Boost', type: 'energy', grade: 3, care: true, about: '30 quick breaths, then a 60-second hold with empty lungs.', img: 'assets/energy.webp', cycles: 30, rounds: 1, retention: 60,
     steps: [{ type: 'in', sec: 2 }, { type: 'out', sec: 2 }] },
-  { id: 'five-step', name: 'Five-Step Breathing', img: 'assets/five.webp', cycles: 20, rounds: 1, retention: 0,
+  { id: 'five-step', name: 'Five-Step Breathing', type: 'focus', grade: 2, about: 'In, a top-up, a hold, a long breath out and a hold with empty lungs. Five steps to keep your mind on.', img: 'assets/five.webp', cycles: 20, rounds: 1, retention: 0,
     steps: [{ type: 'in', sec: 3 }, { type: 'top', sec: 1 }, { type: 'hold', sec: 3 }, { type: 'out', sec: 6 }, { type: 'hold', sec: 5 }] }
 ];
 
@@ -19,13 +19,14 @@ const DB = Object.assign({ works: [], levels: {}, sessions: [] }, read(KEY, {}))
 const save = () => { if (!write(KEY, DB)) toast('This could not be saved. The storage on this device may be full or turned off.'); Sync.soon(); };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-const allWorks = () => [...DB.works, ...BUILT_IN];
+const SUGGESTED = [...BUILT_IN, ...Library.works.map(w => w.between ? { ...w, between: Engine.fitBetween(w, w.between) } : w)];
+const allWorks = () => [...DB.works, ...SUGGESTED];
 const getWork = id => allWorks().find(w => w.id === id);
 const levelsOf = w => [secsOf(w), ...(DB.levels[w.id] || [])];
 const secsOf = p => [...p.steps.map(s => s.sec), ...(p.retention ? [p.retention] : [])];
 /* A breathwork with other times for its steps */
 function withSecs(w, secs) {
-  return { ...w, steps: w.steps.map((s, i) => ({ type: s.type, sec: secs[i] })), retention: w.retention ? secs[w.steps.length] : 0 };
+  return { ...w, steps: w.steps.map((s, i) => ({ ...s, sec: secs[i] })), retention: w.retention ? secs[w.steps.length] : 0 };
 }
 
 /* Moving data to another device: adds what is missing, never removes anything */
@@ -34,7 +35,7 @@ function importData(text) {
   const d = JSON.parse(text);
   const okSec = n => typeof n === 'number' && n >= 0.5 && n <= 600;
   const okWork = w => w && typeof w.name === 'string' && Array.isArray(w.steps) && w.steps.length &&
-    w.steps.every(s => ['in', 'top', 'hold', 'out'].includes(s.type) && okSec(s.sec));
+    w.steps.every(s => ['in', 'top', 'hold', 'out'].includes(s.type) && okSec(s.sec) && (s.how === undefined || typeof s.how === 'string' && s.how.length <= 40));
   const okCount = w => w.cycles >= 1 && w.rounds >= 1 && w.cycles <= 20000 && w.rounds <= 50;
   const okBetween = b => b === undefined || Array.isArray(b) && b.every(s => ['in', 'out', 'hold', 'rest'].includes(s.type) && okSec(s.sec));
   const score = n => Number.isInteger(n) && n >= 1 && n <= 10;

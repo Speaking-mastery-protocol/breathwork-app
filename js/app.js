@@ -43,7 +43,7 @@ const askName = (title, value) => dialog(`<h2>${esc(title)}</h2><form><label>Nam
 function previewSvg(p) {
   const cols = p.steps.map((s, i) => ({
     img: { in: 'in', top: 'top', out: 'out', hold: Engine.lungsAfter(p.steps.slice(0, i + 1)) === 'empty' ? 'empty' : 'full' }[s.type],
-    label: { ...LABEL, top: 'Another breath in' }[s.type], time: secText(s.sec)
+    label: { ...LABEL, top: 'Another breath in' }[s.type], how: s.how, time: secText(s.sec)
   }));
   if (p.retention) cols.push({ img: 'empty', label: 'Breath retention', time: secText(p.retention) });
   const per = cols.length <= 5 ? cols.length : cols.length <= 8 ? Math.ceil(cols.length / 2) : cols.length <= 10 ? 5 : 4;
@@ -53,15 +53,16 @@ function previewSvg(p) {
   let out = '';
   cols.forEach((c, i) => {
     const row = Math.floor(i / per), inRow = Math.min(per, cols.length - row * per), left = (W - inRow * CW) / 2;
-    const x = left + (i % per) * CW, y = 104 + row * RH, cx = x + CW / 2, two = c.label.length > 12, words = c.label.split(' ');
+    const x = left + (i % per) * CW, y = 104 + row * RH, cx = x + CW / 2, two = c.label.length > 12, cue = !two && c.how, words = c.label.split(' ');
     const lines = two ? [words.slice(0, -1).join(' '), words.at(-1)] : [c.label];
     if ((i + 1) % per && i < cols.length - 1) out += `<path d="M${x + CW - 20} ${y + 88}h18v-12l24 21l-24 21v-12h-18z" fill="url(#gold)"/>`;
     out += `<image href="assets/step-${c.img}.webp" x="${cx - 98}" y="${y}" width="196" height="196"/>` + pill(cx - 108, y + 168, 216, 82, '#28310f') +
-      lines.map((l, n) => `<text x="${cx}" y="${y + (two ? 202 + n * 29 : 219)}" class="pl" font-size="${two ? 29 : 33}">${l}</text>`).join('') +
+      lines.map((l, n) => `<text x="${cx}" y="${y + (two ? 202 + n * 29 : cue ? 204 : 219)}" class="pl" font-size="${two ? 29 : cue ? 30 : 33}">${l}</text>`).join('') +
+      (cue ? `<text x="${cx}" y="${y + 232}" class="pc" font-size="${Math.min(21, 360 / cue.length)}">${esc(cue)}</text>` : '') +
       pill(cx - 84, y + 244, 168, 46, '#F3E4BF') + `<text x="${cx}" y="${y + 275}" class="pt">${c.time}</text>`;
   });
   const total = p.cycles ? `${plural(p.cycles, 'breath')}, ${plural(p.rounds, 'round')}` : '';
-  return `<svg class="preview" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)}: ${esc(cols.map(c => c.label + ' ' + c.time).join(', '))}">
+  return `<svg class="preview" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(name)}: ${esc(cols.map(c => c.label + ' ' + c.time + (c.how ? ' ' + c.how : '')).join(', '))}">
     <defs><linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F0CF7A"/><stop offset=".5" stop-color="#C8973A"/><stop offset="1" stop-color="#E3B95C"/></linearGradient></defs>
     ${pill((W - tw) / 2, 5, tw, 76, '#1d250c')}<text x="${W / 2}" y="${43 + size * .32}" class="ph" font-size="${size}">${esc(name)}</text>
     ${out}${total && pill(W * .16, H - 66, W * .68, 60, '#1d250c') + `<text x="${W / 2}" y="${H - 25}" class="pb">${total}</text>`}</svg>`;
@@ -72,7 +73,7 @@ const previewOf = p => {
   return o && String(secsOf(o)) === String(secsOf(p)) ? `<img class="preview" src="${esc(o.img)}" alt="${esc(p.name)}: ${esc(stepLine(p))}">` : previewSvg(p);
 };
 const stepLine = p => p.steps.map(s => `${LABEL[s.type]} ${shortSec(s.sec)}`).join(', ') + (p.retention ? `, then breath retention ${shortSec(p.retention)}` : '');
-const stepList = p => `<ol class="steplist">${p.steps.map((s, i) => `<li><span>${stepName(p.steps, i)}</span><strong>${secText(s.sec)}</strong></li>`).join('')}
+const stepList = p => `<ol class="steplist">${p.steps.map((s, i) => `<li><span>${stepName(p.steps, i)}${s.how ? `<small class="muted">${esc(s.how)}</small>` : ''}</span><strong>${secText(s.sec)}</strong></li>`).join('')}
   ${p.retention ? `<li><span>Breath retention, after the last breath of a round</span><strong>${secText(p.retention)}</strong></li>` : ''}</ol>`;
 
 const chips = (list, on, attr, text = x => x) => `<div class="chips">${list.map(n => `<button class="chip${n === on ? ' on' : ''}" ${attr}="${n}" aria-pressed="${n === on}">${text(n)}</button>`).join('')}</div>`;
@@ -145,7 +146,7 @@ const askTime = (title, value, times) => dialog(`<h2>${esc(title)}</h2>${wheelHt
 /* ---------- Editing the time of each step (levels, and changes for one session) ---------- */
 const timeNames = w => [...w.steps.map((_, i) => stepName(w.steps, i)), ...(w.retention ? ['Breath retention'] : [])];
 function timesEditor(w) {
-  return `<div class="card times">${timeNames(w).map((l, i) => `<div class="time-row"><span><small class="muted">${w.steps[i] ? 'Step ' + (i + 1) : 'After the last breath'}</small>${l}</span>
+  return `<div class="card times">${timeNames(w).map((l, i) => `<div class="time-row"><span><small class="muted">${w.steps[i] ? 'Step ' + (i + 1) : 'After the last breath'}</small>${l}${w.steps[i] && w.steps[i].how ? `<small class="muted">${esc(w.steps[i].how)}</small>` : ''}</span>
     <button class="btn time-btn" data-time="${i}" aria-label="Change the time of ${esc(l.toLowerCase())}, step ${i + 1}"></button></div>`).join('')}</div>`;
 }
 function bindTimes(el, w, secs) {
@@ -236,7 +237,7 @@ const VIEWS = {
       html: `<h2 class="page-title">${g.name}: try ${esc(w.name)}</h2><p>${g.why}</p>${previewOf(p)}
         <h3 class="sub">How long?</h3>${chips(g.lengths.map((_, i) => i), n, 'data-n', i => { const [c, r] = g.lengths[i]; return Math.round(Engine.totalSec({ ...p, cycles: c, rounds: r }) / 60) + ' min'; })}
         <p class="muted center">${plural(cycles, 'breath cycle')}${rounds > 1 ? ` in each of ${rounds} rounds` : ''}, ${mmss(Engine.totalSec(p))} in total.</p>
-        <div class="startbar"><button class="btn primary big wide" id="start">Start session</button><button class="btn wide" id="own">Set my own length</button><button class="btn wide" data-go='{"v":"breath"}'>Choose another breathwork</button></div>`,
+        <div class="startbar"><button class="btn primary big wide" id="start">Start session</button><button class="btn wide" id="own">Set my own length</button><button class="btn wide" data-go='${JSON.stringify({ v: 'breath', type: at.goal })}'>Choose another breathwork</button></div>`,
       bind: el => {
         el.querySelectorAll('[data-n]').forEach(b => b.onclick = () => go({ ...at, n: +b.dataset.n }, true));
         el.querySelector('#start').onclick = () => begin(p, g.what);
@@ -260,22 +261,23 @@ const VIEWS = {
     };
   },
 
-  breath: () => ({
-    tab: 'start', crumbs: [START, PICK, last('Breathwork')],
-    html: `<h2 class="page-title">Choose your breathwork</h2><div class="gallery works">${allWorks().map(w => workTile(w, { v: 'work', id: w.id })).join('')}</div>`
-  }),
+  breath: at => {
+    const g = breathPage(at, 'work'), type = typeOf(at.type);
+    return { tab: 'start', crumbs: [START, PICK, ...(type ? [BREATH, last(type.name)] : [last('Breathwork')])], html: `${type ? '' : '<h2 class="page-title">Choose your breathwork</h2>'}${g.html}`, bind: g.bind };
+  },
 
   work: at => {
     const p = chosen(at), w = getWork(at.id);
     if (!p) return null;
     const lv = levelsOf(w);
     return {
-      tab: 'start', crumbs: [START, PICK, BREATH, last(w.name)],
-      html: `<h2 class="page-title">${esc(w.name)}</h2>${previewOf(p)}
+      tab: 'start', crumbs: [START, PICK, BREATH, ...typeCrumb(w, 'breath'), last(w.name)],
+      html: `<h2 class="page-title">${esc(w.name)}</h2>${aboutHtml(w)}${previewOf(p)}
         ${lv.length > 1 ? `<h3 class="sub">Level</h3>${chips(lv.map((_, i) => i), at.lv || 0, 'data-lv', i => 'Level ' + (i + 1))}` : ''}
         ${stepList(p)}
-        <div class="startbar"><button class="btn primary wide" id="next">Continue</button><button class="btn wide" id="custom">Customize the times</button></div>`,
+        <div class="startbar">${w.type ? `<button class="btn primary big wide" id="start">Start session, ${lengthOf(ready(w, p))}</button></div><div class="more">` : ''}<button class="btn${w.type ? '' : ' primary'} wide" id="next">${w.type ? 'Set my own length' : 'Continue'}</button><button class="btn wide" id="custom">Customize the times</button></div>`,
       bind: el => {
+        if (w.type) el.querySelector('#start').onclick = () => begin(ready(w, p));
         el.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => go({ v: 'work', id: w.id, lv: +b.dataset.lv }, true));
         el.querySelector('#next').onclick = () => go({ v: 'cycles', id: w.id, lv: at.lv || 0 });
         el.querySelector('#custom').onclick = () => go({ v: 'custom', id: w.id, lv: at.lv || 0 });
@@ -315,7 +317,7 @@ const VIEWS = {
         });
         const keep = () => byTime ? { ...at, goal } : { ...at, count: cycles };
         el.querySelectorAll('[data-by]').forEach(b => b.onclick = () => go({ ...keep(), by: b.dataset.by }, true));
-        el.querySelector('#next').onclick = () => { const to = { ...keep(), cycles }; history.replaceState(to, ''); go({ between: read(BETWEEN, {})[at.id], ...to, v: 'rounds' }); };
+        el.querySelector('#next').onclick = () => { const to = { ...keep(), cycles }; history.replaceState(to, ''); go({ between: read(BETWEEN, {})[at.id] || betweenOf(getWork(at.id)), ...to, v: 'rounds' }); };
       }
     };
   },
@@ -469,7 +471,8 @@ const VIEWS = {
   library: async at => {
     const kind = ['relax', 'theme'].includes(at.kind) ? at.kind : 'breath', relax = kind === 'relax';
     const sw = `<div class="switch">${[['breath', 'Breathwork'], ['relax', 'Relaxation'], ['theme', 'Theme']].map(([k, l]) => `<button class="btn${k === kind ? ' active' : ''}" data-kind="${k}" aria-pressed="${k === kind}">${l}</button>`).join('')}</div>`;
-    const g = kind === 'theme' ? themePage() : relax ? await relaxGallery('library', null, '') : { html: `<div class="gallery works">${allWorks().map(w => workTile(w, { v: 'item', id: w.id })).join('')}</div>` };
+    const g = kind === 'theme' ? themePage() : relax ? await relaxGallery('library', null, '') : breathPage(at, 'item'), type = kind === 'breath' && typeOf(at.type);
+    if (type) return { tab: 'library', crumbs: [LIB, last(type.name)], ...g };
     return {
       tab: 'library', html: `<h2 class="page-title">Library</h2>${sw}${g.html}${SYNC_URL || kind === 'theme' ? '' : '<button class="btn ghost wide" id="move">Copy my data to another device</button>'}`,
       bind: el => {
@@ -485,11 +488,11 @@ const VIEWS = {
     if (!w) return null;
     const lv = levelsOf(w), n = Math.min(at.lv || 0, lv.length - 1), mine = DB.works.includes(w), p = { ...withSecs(w, lv[n]), level: n };
     return {
-      tab: 'library', crumbs: [LIB, last(w.name)],
-      html: `<h2 class="page-title">${esc(w.name)}</h2>${previewOf(p)}
+      tab: 'library', crumbs: [mine ? ['Library', { v: 'library', mine: true }] : LIB, ...typeCrumb(w, 'library'), last(w.name)],
+      html: `<h2 class="page-title">${esc(w.name)}</h2>${aboutHtml(w)}${previewOf(p)}
         <h3 class="sub">Levels</h3><div class="chips">${lv.map((_, i) => `<button class="chip${i === n ? ' on' : ''}" data-lv="${i}" aria-pressed="${i === n}">Level ${i + 1}</button>`).join('')}<button class="chip add" id="add">Add level</button></div>
         ${stepList(p)}<button class="btn wide" id="preview">Preview Session</button>
-        <div class="startbar"><button class="btn primary wide" id="start">Start this breathwork</button></div>
+        <div class="startbar"><button class="btn primary wide" id="start">${w.type ? `Start session, ${lengthOf(ready(w, p))}` : 'Start this breathwork'}</button></div>${w.type ? '<div class="more"><button class="btn wide" id="own">Set my own length</button></div>' : ''}
         <div class="row">${n || mine ? '<button class="btn" id="edit">Edit times</button>' : ''}${n ? `<button class="btn danger" id="dellv">Delete level ${n + 1}</button>` : ''}
         ${mine ? '<button class="btn" id="rename">Rename</button><button class="btn danger" id="del">Delete breathwork</button>' : ''}</div>`,
       bind: el => {
@@ -498,10 +501,11 @@ const VIEWS = {
         on('#add', () => go({ v: 'level', id: w.id, from: n }));
         on('#edit', () => go({ v: 'level', id: w.id, edit: n }));
         on('#preview', () => startPreview(p));
-        on('#start', () => go({ v: 'cycles', id: w.id, lv: n }));
+        on('#start', () => w.type ? begin(ready(w, p)) : go({ v: 'cycles', id: w.id, lv: n }));
+        on('#own', () => go({ v: 'cycles', id: w.id, lv: n }));
         on('#dellv', async () => { if (await confirmBox(`Delete level ${n + 1}?`, 'Later levels move down by one. Past sessions stay in your activity.', 'Delete', 'Keep it')) { DB.levels[w.id].splice(n - 1, 1); save(); go({ ...at, lv: n - 1 }, true); } });
         on('#rename', async () => { const v = await askName('Rename breathwork', w.name); if (v) { w.name = v; save(); redraw(); } });
-        on('#del', async () => { if (await confirmBox(`Delete “${w.name}”?`, 'All its levels are deleted too. Past sessions stay in your activity.', 'Delete', 'Keep it')) { DB.works = DB.works.filter(x => x !== w); delete DB.levels[w.id]; save(); go({ v: 'library' }, true); } });
+        on('#del', async () => { if (await confirmBox(`Delete “${w.name}”?`, 'All its levels are deleted too. Past sessions stay in your activity.', 'Delete', 'Keep it')) { DB.works = DB.works.filter(x => x !== w); delete DB.levels[w.id]; save(); go({ v: 'library', mine: true }, true); } });
       }
     };
   },
@@ -608,6 +612,53 @@ const timeOf = s => new Date(s.at).toLocaleTimeString([], { hour: 'numeric', min
 const dayLabel = k => keyDate(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 const activityCrumb = k => { const d = keyDate(k); return ['Activity', { v: 'activity', month: [d.getFullYear(), d.getMonth()] }]; };
 
+/* ---------- Choosing a breathwork: the suggested ones by type, or your own ---------- */
+const typeOf = id => Library.types.find(t => t.id === id);
+const typeCrumb = (w, v) => w.type ? [[typeOf(w.type).name, { v, type: w.type }]] : [];
+/* A suggested breathwork with the length, rounds and breaks it was made with */
+const ready = (w, p) => ({ ...p, cycles: w.cycles, rounds: w.rounds, between: w.between || [] });
+const lengthOf = p => { const n = Engine.totalSec(p); return n < 90 ? '1 min' : Math.round(n / 60) + ' min'; };
+const CARE = 'Fast breathing and long holds can make you dizzy. Stop if you feel unwell, and never do this in water or while driving. Ask a doctor first if you are pregnant or have epilepsy, glaucoma, high blood pressure, or a heart or lung condition.';
+const aboutHtml = w => !w.type ? '' : `<p>${esc(w.about)}</p><p class="muted">${Library.LEVELS[w.grade - 1]}, ${w.rounds > 1 ? `${w.rounds} rounds of ${plural(w.cycles, 'breath cycle')}` : plural(w.cycles, 'breath cycle')}</p>${w.care ? `<p class="care">${CARE}</p>` : ''}`;
+/* "In 4, hold 7, out 8" */
+const shortLine = w => { const t = w.steps.map(s => `${{ in: 'in', top: 'top-off', hold: 'hold', out: 'out' }[s.type]} ${s.sec}`).join(', '); return t[0].toUpperCase() + t.slice(1); };
+const workRow = (v, showType) => w => `<button class="item work-row" data-go='${esc(JSON.stringify({ v, id: w.id }))}'><span><strong>${esc(w.name)}</strong><small>${showType ? typeOf(w.type).name + ': ' : ''}${shortLine(w)}</small></span>
+  <span class="work-side">${lengthOf(ready(w, w))}<small>${Library.LEVELS[w.grade - 1]}</small></span></button>`;
+/* to: the place a breathwork opens, 'work' in Start and 'item' in the Library */
+function breathPage(at, to) {
+  const type = typeOf(at.type), here = { v: at.v };
+  if (type) {
+    const list = SUGGESTED.filter(w => w.type === type.id);
+    return { html: `<h2 class="page-title">${type.name}</h2><p class="muted">${type.small}. ${plural(list.length, 'breathwork')}.</p>${list.map(workRow(to)).join('')}` };
+  }
+  const sw = `<div class="switch">${[['', 'Suggested'], ['1', 'Custom']].map(([k, l]) => `<button class="btn${!!k === !!at.mine ? ' active' : ''}" data-mine="${k}" aria-pressed="${!!k === !!at.mine}">${l}</button>`).join('')}</div>`;
+  const bindSwitch = el => el.querySelectorAll('[data-mine]').forEach(b => b.onclick = () => go({ ...here, ...(b.dataset.mine ? { mine: true } : {}) }, true));
+  if (at.mine) return {
+    bind: bindSwitch,
+    html: sw + (DB.works.length ? `<div class="gallery works">${DB.works.map(w => workTile(w, { v: to, id: w.id })).join('')}</div>` : '<p class="empty">The breathworks you create show here.</p>') +
+      `<button class="btn wide" data-go='{"v":"create"}'>Create a breathwork</button>`
+  };
+  const types = () => `<div class="gallery kinds">${Library.types.map(t => tile(`data-go='${JSON.stringify({ ...here, type: t.id })}'`, `<strong>${t.name}</strong><small>${t.small}</small><small class="count">${plural(SUGGESTED.filter(w => w.type === t.id).length, 'breathwork')}</small>`)).join('')}</div>`;
+  const found = q => {
+    const words = q.toLowerCase().split(/\s+/), list = SUGGESTED.map(w => [w, w.name.toLowerCase(), `${w.name} ${typeOf(w.type).name} ${w.about} ${w.steps.map(s => s.how || '').join(' ')}`.toLowerCase()])
+      .filter(x => words.every(t => x[2].includes(t))).sort((a, b) => b[1].includes(words[0]) - a[1].includes(words[0])).map(x => x[0]);
+    return list.length ? `<p class="muted">${plural(list.length, 'breathwork')} found</p>${list.map(workRow(to, true)).join('')}` : '<p class="empty">Nothing found. Try a shorter word, such as “sleep” or “hum”.</p>';
+  };
+  const show = q => q.trim() ? found(q.trim()) : types();
+  return {
+    html: `${sw}<input id="find" type="search" maxlength="40" placeholder="Search ${SUGGESTED.length} breathworks" aria-label="Search the suggested breathworks" autocomplete="off" value="${esc(at.q || '')}"><div id="found">${show(at.q || '')}</div>`,
+    bind: el => {
+      bindSwitch(el);
+      el.querySelector('#find').oninput = e => {
+        const q = e.target.value, box = el.querySelector('#found');
+        history.replaceState({ ...at, q }, '');
+        box.innerHTML = show(q);
+        box.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(JSON.parse(b.dataset.go)));
+      };
+    }
+  };
+}
+
 /* ---------- Goals ---------- */
 const GOALS = {
   calm: { name: 'Calm down', small: 'Let the stress go', id: 'relaxation', what: 'stress', pick: 1, lengths: [[13, 1], [21, 1], [43, 1]],
@@ -631,7 +682,7 @@ const checkText = c => `${CHECK[c.what].name} ${c.after === c.before ? `stayed a
 /* Asks for the rating, then starts. Choosing a number starts at once, so the tap also allows sound. What was last rated is remembered. */
 const CHECKED = 'smpb.check';
 async function begin(cfg, what) {
-  what = what || read(CHECKED, {})[cfg.id] || (cfg.id === 'energy' ? 'energy' : 'stress');
+  what = what || read(CHECKED, {})[cfg.id] || (['energy', 'focus', 'morning', 'sport'].includes(cfg.type) ? 'energy' : 'stress');
   const before = await dialog('', (m, done) => {
     const draw = () => {
       m.firstChild.innerHTML = `<h2>Before you start</h2><div class="switch">${Object.keys(CHECK).map(k => `<button class="btn${k === what ? ' active' : ''}" data-what="${k}" aria-pressed="${k === what}">${CHECK[k].name}</button>`).join('')}</div>

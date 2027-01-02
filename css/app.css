@@ -200,3 +200,21 @@ body.in-session .screen { visibility: hidden; }
 /* Short screens: smaller lungs, so Stop is always in view */
 @media (max-height: 700px) and (orientation: portrait) { .lungs-box { --box: min(88vw, 40dvh); } #run .guides .btn { padding: .3rem .5rem; } .run-label { font-size: 2.1rem; } .run-foot { gap: .4rem; } }
 @media (max-height: 480px) and (orientation: landscape) { .run-foot { gap: .3rem; } #run { gap: .2rem; } }
+
+/* Suggested breathworks */
+#find { margin: 0 0 1rem; min-height: 48px; }
+.gallery.kinds { grid-template-columns: repeat(auto-fill, minmax(min(46%, 200px), 1fr)); }
+.gallery.kinds .count { margin-top: auto; padding-top: .5rem; color: var(--accent); }
+@media (max-width: 640px) { .gallery.kinds { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; } .gallery.kinds .tile-card { padding: .8rem .7rem; } }
+.work-row > span:first-child { min-width: 0; flex: 1; }
+.work-row small { display: block; }
+.work-row > span:first-child small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.work-side { text-align: right; white-space: nowrap; font: 600 .95rem var(--font-ui); }
+.work-side small { font-weight: 400; color: var(--muted); }
+.care { border-left: 3px solid var(--accent); padding-left: .8rem; font-size: .9rem; }
+.steplist small, .time-row small + small { display: block; }
+.preview .pc { font-family: var(--font-ui); font-weight: 600; fill: #E3B95C; }
+.run-how { font: 500 1.15rem var(--font-ui); color: var(--accent); min-height: 1.5em; text-align: center; }
+.more { display: grid; gap: .6rem; margin-bottom: 1rem; }
+@media (max-width: 380px) { .switch { gap: .35rem; } .switch .btn { padding-left: .2rem; padding-right: .2rem; font-size: .85rem; } }
+@media (max-height: 700px) { .run-name { font-size: 1.25rem; } }

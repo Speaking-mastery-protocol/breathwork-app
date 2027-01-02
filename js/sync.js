@@ -70,7 +70,7 @@ const Sync = (() => {
     }
   }
   /* New data shows at once, but never while something is being filled in or a session runs */
-  const refresh = () => { if (!RUN && !closeDialog && ['breath', 'work', 'library', 'item', 'activity', 'progress', 'day', 'session'].includes((history.state || {}).v)) redraw(); };
+  const refresh = () => { if (!RUN && !closeDialog && document.activeElement.tagName !== 'INPUT' && ['breath', 'work', 'library', 'item', 'activity', 'progress', 'day', 'session'].includes((history.state || {}).v)) redraw(); };
   const soon = () => { clearTimeout(timer); timer = setTimeout(run, 800); };
   function pill() {
     const p = $('#sync-pill');
